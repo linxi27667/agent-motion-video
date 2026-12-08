@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.4.2"
+__version__ = "0.5.0"
 
 from .audit import (
     audit_html_anti_slop,
@@ -35,7 +35,7 @@ from .narration import (
     synthesize_tts_mp3,
     tighten_pcm_pauses_s16le,
 )
-from .templates import SUPPORTED_PALETTES, scaffold_project
+from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, scaffold_project
 
 __all__ = [
     "__version__",
@@ -46,7 +46,9 @@ __all__ = [
     "DEFAULT_RATE",
     "DEFAULT_SAMPLE_RATE",
     "DEFAULT_VOICE",
+    "SUPPORTED_ASPECTS",
     "SUPPORTED_PALETTES",
+    "SUPPORTED_THEMES",
     "VIRAL_SHORT_RATE",
     "audit_html_anti_slop",
     "audit_html_layout_headless",

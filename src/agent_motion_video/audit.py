@@ -106,7 +106,10 @@ _CANVAS_SAFEZONE_LUMA_JS = """() => {
   const ctx = cv.getContext("2d");
   if (!ctx) return null;
   const out = [];
-  const x0 = 96, w = 1728, y0 = 154, h = 770;
+  const x0 = Math.round(cv.width * 0.05);
+  const w = Math.max(32, Math.round(cv.width * 0.90));
+  const y0 = Math.round(cv.height * 0.12);
+  const h = Math.max(32, Math.round(cv.height * 0.72));
   for (let gy = 0; gy < 48; gy++) {
     const py = Math.min(cv.height - 1, Math.round(y0 + (gy + 0.5) * (h / 48)));
     const row = ctx.getImageData(x0, py, Math.min(w, cv.width - x0), 1).data;

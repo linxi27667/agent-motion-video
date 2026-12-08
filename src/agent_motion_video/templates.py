@@ -15,8 +15,20 @@ from pathlib import Path
 
 from .beat_bgm import DEFAULT_BEAT_OFFSET_SEC, DEFAULT_BEAT_SEC
 from .narration import DEFAULT_RATE, DEFAULT_VOICE, VIRAL_SHORT_RATE
+from .vibe_template import VIBE_CINEMA_HTML_TEMPLATE
 
-SUPPORTED_PALETTES = ("obsidian", "paper", "daylight", "blueprint")
+SUPPORTED_PALETTES = (
+    "obsidian",
+    "paper",
+    "daylight",
+    "blueprint",
+    "theater",
+    "cosmos",
+    "reticle",
+    "warmnet",
+)
+SUPPORTED_THEMES = ("vibe", "cinema", "split")
+SUPPORTED_ASPECTS = ("16:9", "9:16")
 
 FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN">
@@ -496,6 +508,174 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       subHl: "#FBBF24",
       subHlGreen: "#34D399",
       subHlBlue: "#38BDF8"
+    },
+    theater: {
+      name: "theater",
+      isDark: true,
+      bgSolid: "#120F0C",
+      bgCenter: "#1F1914",
+      bgEdge: "#090806",
+      grid: "rgba(244, 235, 218, 0.035)",
+      cardBg: "rgba(28, 23, 18, 0.92)",
+      cardMutedBg: "rgba(18, 15, 12, 0.82)",
+      cardBorder: "rgba(232, 195, 116, 0.36)",
+      stageBg: "#17130F",
+      stageBorder: "#E8C374",
+      textPrimary: "#F4EFE6",
+      textSecondary: "#D6CEC2",
+      textMuted: "#9E9486",
+      textHalo: "rgba(12, 10, 8, 0.94)",
+      topicColor: "#8FB3C9",
+      pillFg: "#E8C374",
+      pillBg: "rgba(232, 195, 116, 0.14)",
+      pillBorder: "rgba(232, 195, 116, 0.50)",
+      hudBg: "rgba(22, 18, 14, 0.88)",
+      hudBorder: "rgba(244, 239, 230, 0.16)",
+      bannerBg: "rgba(22, 18, 14, 0.94)",
+      bannerFg: "#F4EFE6",
+      accentBlue: "#8FB3C9",
+      accentGold: "#E8C374",
+      accentGreen: "#7BC496",
+      accentRed: "#E06D53",
+      lineNeutral: "#786E62",
+      progTrack: "rgba(244, 239, 230, 0.14)",
+      progFill: "#E8C374",
+      vignetteTop: "linear-gradient(180deg, rgba(14,11,9,0.97) 0%, rgba(14,11,9,0.92) 68%, rgba(14,11,9,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(14,11,9,0.96) 0%, rgba(14,11,9,0.72) 58%, rgba(14,11,9,0) 100%)",
+      headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.78)",
+      subFill: "#F4EFE6",
+      subStroke: "rgba(10, 8, 6, 0.95)",
+      subStrokeW: "8.0px",
+      subShadow: "0 4px 16px rgba(0, 0, 0, 0.88)",
+      subHl: "#E8C374",
+      subHlGreen: "#7BC496",
+      subHlBlue: "#8FB3C9"
+    },
+    cosmos: {
+      name: "cosmos",
+      isDark: true,
+      bgSolid: "#05060A",
+      bgCenter: "#0B0E17",
+      bgEdge: "#030407",
+      grid: "rgba(255, 255, 255, 0.028)",
+      cardBg: "rgba(12, 16, 26, 0.92)",
+      cardMutedBg: "rgba(8, 11, 18, 0.82)",
+      cardBorder: "rgba(255, 255, 255, 0.22)",
+      stageBg: "#0A0E17",
+      stageBorder: "#FFB84D",
+      textPrimary: "#F6F4EF",
+      textSecondary: "#CBD5E1",
+      textMuted: "#7E8BA0",
+      textHalo: "rgba(4, 5, 9, 0.95)",
+      topicColor: "#67D4FF",
+      pillFg: "#FFB84D",
+      pillBg: "rgba(255, 184, 77, 0.14)",
+      pillBorder: "rgba(255, 184, 77, 0.52)",
+      hudBg: "rgba(10, 14, 22, 0.88)",
+      hudBorder: "rgba(255, 255, 255, 0.14)",
+      bannerBg: "rgba(10, 14, 22, 0.94)",
+      bannerFg: "#F6F4EF",
+      accentBlue: "#67D4FF",
+      accentGold: "#FFB84D",
+      accentGreen: "#5CE1A6",
+      accentRed: "#FF5468",
+      lineNeutral: "#475569",
+      progTrack: "rgba(255, 255, 255, 0.14)",
+      progFill: "#FFB84D",
+      vignetteTop: "linear-gradient(180deg, rgba(4,5,9,0.97) 0%, rgba(4,5,9,0.92) 68%, rgba(4,5,9,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(4,5,9,0.96) 0%, rgba(4,5,9,0.72) 58%, rgba(4,5,9,0) 100%)",
+      headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.82)",
+      subFill: "#F6F4EF",
+      subStroke: "rgba(4, 5, 9, 0.95)",
+      subStrokeW: "8.0px",
+      subShadow: "0 4px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FFB84D",
+      subHlGreen: "#5CE1A6",
+      subHlBlue: "#67D4FF"
+    },
+    reticle: {
+      name: "reticle",
+      isDark: true,
+      bgSolid: "#050609",
+      bgCenter: "#0C0E14",
+      bgEdge: "#030406",
+      grid: "rgba(255, 255, 255, 0.03)",
+      cardBg: "rgba(14, 17, 24, 0.92)",
+      cardMutedBg: "rgba(9, 11, 16, 0.82)",
+      cardBorder: "rgba(255, 255, 255, 0.22)",
+      stageBg: "#0B0D13",
+      stageBorder: "#FF334B",
+      textPrimary: "#FFFFFF",
+      textSecondary: "#CBD5E1",
+      textMuted: "#8492A6",
+      textHalo: "rgba(4, 5, 8, 0.95)",
+      topicColor: "#60A5FA",
+      pillFg: "#FF334B",
+      pillBg: "rgba(255, 51, 75, 0.14)",
+      pillBorder: "rgba(255, 51, 75, 0.52)",
+      hudBg: "rgba(11, 13, 19, 0.88)",
+      hudBorder: "rgba(255, 255, 255, 0.14)",
+      bannerBg: "rgba(11, 13, 19, 0.94)",
+      bannerFg: "#FFFFFF",
+      accentBlue: "#60A5FA",
+      accentGold: "#FFB84D",
+      accentGreen: "#34D399",
+      accentRed: "#FF334B",
+      lineNeutral: "#475569",
+      progTrack: "rgba(255, 255, 255, 0.14)",
+      progFill: "#FF334B",
+      vignetteTop: "linear-gradient(180deg, rgba(4,5,8,0.97) 0%, rgba(4,5,8,0.92) 68%, rgba(4,5,8,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(4,5,8,0.96) 0%, rgba(4,5,8,0.72) 58%, rgba(4,5,8,0) 100%)",
+      headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.82)",
+      subFill: "#FFFFFF",
+      subStroke: "rgba(4, 5, 8, 0.96)",
+      subStrokeW: "8.0px",
+      subShadow: "0 4px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FFB84D",
+      subHlGreen: "#34D399",
+      subHlBlue: "#60A5FA"
+    },
+    warmnet: {
+      name: "warmnet",
+      isDark: true,
+      bgSolid: "#100B09",
+      bgCenter: "#1E1410",
+      bgEdge: "#070504",
+      grid: "rgba(255, 232, 208, 0.03)",
+      cardBg: "rgba(26, 18, 15, 0.92)",
+      cardMutedBg: "rgba(16, 11, 9, 0.82)",
+      cardBorder: "rgba(255, 209, 128, 0.30)",
+      stageBg: "#160F0C",
+      stageBorder: "#FFD180",
+      textPrimary: "#F7F1E8",
+      textSecondary: "#D8C8B8",
+      textMuted: "#9A8878",
+      textHalo: "rgba(8, 5, 4, 0.95)",
+      topicColor: "#8ECAE6",
+      pillFg: "#FFD180",
+      pillBg: "rgba(255, 209, 128, 0.14)",
+      pillBorder: "rgba(255, 209, 128, 0.50)",
+      hudBg: "rgba(20, 14, 11, 0.88)",
+      hudBorder: "rgba(247, 241, 232, 0.16)",
+      bannerBg: "rgba(20, 14, 11, 0.94)",
+      bannerFg: "#F7F1E8",
+      accentBlue: "#8ECAE6",
+      accentGold: "#FFD180",
+      accentGreen: "#7AD6A4",
+      accentRed: "#E63946",
+      lineNeutral: "#78685E",
+      progTrack: "rgba(247, 241, 232, 0.14)",
+      progFill: "#FFD180",
+      vignetteTop: "linear-gradient(180deg, rgba(10,6,5,0.97) 0%, rgba(10,6,5,0.92) 68%, rgba(10,6,5,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(10,6,5,0.96) 0%, rgba(10,6,5,0.72) 58%, rgba(10,6,5,0) 100%)",
+      headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.82)",
+      subFill: "#F7F1E8",
+      subStroke: "rgba(8, 5, 4, 0.95)",
+      subStrokeW: "8.0px",
+      subShadow: "0 4px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FFD180",
+      subHlGreen: "#7AD6A4",
+      subHlBlue: "#8ECAE6"
     }
   };
 
@@ -2440,38 +2620,45 @@ def build_default_manifest(
     title: str = "Code-Driven Product Demo",
     theme: str = "cinema",
     palette: str = "obsidian",
+    aspect: str = "16:9",
 ) -> dict:
     """Build a ready-to-render demo manifest.json dictionary."""
     if palette not in SUPPORTED_PALETTES:
         raise ValueError(f"Unsupported palette '{palette}' (expected one of {SUPPORTED_PALETTES})")
-    is_cinema = theme == "cinema"
+    if aspect not in SUPPORTED_ASPECTS:
+        raise ValueError(f"Unsupported aspect '{aspect}' (expected one of {SUPPORTED_ASPECTS})")
+    width, height = (1080, 1920) if aspect == "9:16" else (1920, 1080)
+    is_fullstage = theme in {"cinema", "vibe"}
     return {
         "title": title,
         "brand": title,
         "theme": theme,
         "palette": palette,
-        "tag": f"1080p 30fps {palette.capitalize()} Stage" if is_cinema else "1080p 30fps Code-Driven",
+        "aspect": aspect,
+        "tag": f"{width}x{height} 30fps {palette.capitalize()} Stage"
+        if is_fullstage
+        else "1080p 30fps Code-Driven",
         "footer": "MIT 开源：github.com/linxi27667/agent-motion-video",
         "viewport_title": f"{palette.upper()} STAGE · 1.00x"
-        if is_cinema
+        if is_fullstage
         else "PRECISION CANVAS VIEWPORT — 1920x1080 30FPS",
         "studio_html": "studio.html",
-        "width": 1920,
-        "height": 1080,
+        "width": width,
+        "height": height,
         "fps": 30,
         "sync_mode": "atomic",
-        "subtitle_motion": "crisp",
+        "subtitle_motion": "glide" if theme == "vibe" else "crisp",
         "render": {
-            "capture": "png" if is_cinema else "jpeg",
-            "supersample": 1.5 if is_cinema else 1.0,
-            "crf": 15 if is_cinema else 18,
+            "capture": "png" if is_fullstage else "jpeg",
+            "supersample": 1.5 if is_fullstage else 1.0,
+            "crf": 15 if is_fullstage else 18,
             "workers": 1,
         },
         "tts": {
             "voice": DEFAULT_VOICE,
-            "rate": VIRAL_SHORT_RATE if is_cinema else DEFAULT_RATE,
+            "rate": "+4%" if theme == "vibe" else (VIRAL_SHORT_RATE if is_fullstage else DEFAULT_RATE),
             "lead_in_sec": 0.20,
-            "tail_pad_sec": 0.46,
+            "tail_pad_sec": 0.48,
         },
         "bgm": {
             "enabled": True,
@@ -2490,7 +2677,7 @@ def build_default_manifest(
                 "description": "内置黑曜石、暖白纸感、科技浅灰与深海蓝图四套语义色板，自动避让顶栏与无框描边字幕。",
                 "code": f"$ amv init --dir ./demo_video --theme {theme} --palette {palette}\n$ amv render --manifest ./demo_video/manifest.json --out ./demo.mp4",
                 "metrics": [
-                    {"label": "输出规格", "value": "1080p 30fps", "tone": "gold" if is_cinema else "blue"},
+                    {"label": "输出规格", "value": "1080p 30fps", "tone": "gold" if is_fullstage else "blue"},
                     {"label": "音画累计漂移", "value": "0.00 ms", "tone": "green"},
                     {"label": "色彩采样", "value": "PNG 4:4:4", "tone": ""},
                     {"label": "排版防撞", "value": "SafeZone", "tone": "green"},
@@ -2515,7 +2702,7 @@ def build_default_manifest(
                 "banner": "cueIndex 语音书签卡点 + 中英切换 280ms 空白收紧至 40ms",
                 "code": "$ amv render --manifest manifest.json --out film.mp4 --capture png --supersample 1.5",
                 "metrics": [
-                    {"label": "中英衔接气口", "value": "40 ms", "tone": "gold" if is_cinema else "blue"},
+                    {"label": "中英衔接气口", "value": "40 ms", "tone": "gold" if is_fullstage else "blue"},
                     {"label": "采样对齐精度", "value": "48 kHz", "tone": "green"},
                     {"label": "节拍周期", "value": "1.0628 s", "tone": ""},
                     {"label": "四拍小节", "value": "4.2512 s", "tone": ""},
@@ -2541,7 +2728,7 @@ def build_default_manifest(
                 "code": "$ amv audit --html studio.html --manifest manifest.json --check-layout\n$ amv contact-sheet --video final.mp4 --out sheet.jpg",
                 "metrics": [
                     {"label": "人声凹槽 EQ", "value": "-6.0 dB", "tone": "green"},
-                    {"label": "框体重叠数", "value": "0 处", "tone": "gold" if is_cinema else "blue"},
+                    {"label": "框体重叠数", "value": "0 处", "tone": "gold" if is_fullstage else "blue"},
                     {"label": "AI 腔违规项", "value": "0 项", "tone": "green"},
                     {"label": "流媒体快启", "value": "+faststart", "tone": ""},
                 ],
@@ -2566,13 +2753,16 @@ def scaffold_project(
     title: str = "Code-Driven Product Demo",
     theme: str = "cinema",
     palette: str = "obsidian",
+    aspect: str = "16:9",
     force: bool = False,
 ) -> dict:
     """Scaffold a runnable manifest.json + anti-AI-slop studio.html project directory."""
-    if theme not in {"cinema", "split"}:
-        raise ValueError(f"Unsupported theme '{theme}' (expected 'cinema' or 'split')")
+    if theme not in SUPPORTED_THEMES:
+        raise ValueError(f"Unsupported theme '{theme}' (expected one of {SUPPORTED_THEMES})")
     if palette not in SUPPORTED_PALETTES:
         raise ValueError(f"Unsupported palette '{palette}' (expected one of {SUPPORTED_PALETTES})")
+    if aspect not in SUPPORTED_ASPECTS:
+        raise ValueError(f"Unsupported aspect '{aspect}' (expected one of {SUPPORTED_ASPECTS})")
 
     target_dir = Path(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -2584,8 +2774,13 @@ def scaffold_project(
         if p.exists() and not force:
             raise FileExistsError(f"Refusing to overwrite existing file without --force: {p}")
 
-    manifest_data = build_default_manifest(title=title, theme=theme, palette=palette)
-    html_template = FULLBLEED_CINEMA_HTML_TEMPLATE if theme == "cinema" else STUDIO_HTML_TEMPLATE
+    manifest_data = build_default_manifest(title=title, theme=theme, palette=palette, aspect=aspect)
+    if theme == "vibe":
+        html_template = VIBE_CINEMA_HTML_TEMPLATE
+    elif theme == "cinema":
+        html_template = FULLBLEED_CINEMA_HTML_TEMPLATE
+    else:
+        html_template = STUDIO_HTML_TEMPLATE
     manifest_path.write_text(
         json.dumps(manifest_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -2595,6 +2790,7 @@ def scaffold_project(
         "project_dir": str(target_dir),
         "theme": theme,
         "palette": palette,
+        "aspect": aspect,
         "manifest": str(manifest_path),
         "studio_html": str(html_path),
         "scene_count": len(manifest_data["scenes"]),

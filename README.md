@@ -10,9 +10,12 @@
 
 ---
 
-## 核心特性（v0.4.0）
+## 核心特性（v0.5.0 · 新增 Vibe 知识电影艺术引擎）
 
-1. **融合 `Motion Canvas` + `Remotion` + `Manim` 的真动态图形内核（`AMVKit v0.4.0`）**
+0. **`--theme vibe` 无框沉浸「Vibe 知识电影」模式 + `16:9 / 9:16` 双画幅原生支持**
+   - 彻底剥离工业仪表盘顶栏/KPI 方框，采用 **100% 纯净无边电影画布 + 70% 负空间留白 + 思源宋体/衬线人文电影字幕**，并支持 `--aspect 16:9`（`1920×1080` 横屏剧场）与 `--aspect 9:16`（`1080×1920` 抖音竖屏全屏沉浸）。
+   - 新增 **4 套百万赞知识大片氛围色板**：`theater`（45° 暖琥珀剧场聚光灯束 + 漂浮金尘 + 粉笔线稿小人/拟物试卷/3D 螺旋阶梯）、`cosmos`（深空傅里叶旋转本轮 + 加法辉光金色彗星笔尖）、`reticle`（精密旋转同心刻度雷达 + 巨幅动态主标题 + 英文字符乱码解码 `scrambleText`）、`warmnet`（暗褐发光时间轴断裂 + 背景巨字朱红印章 + 有机分叉星网）。
+1. **融合 `Motion Canvas` + `Remotion` + `Manim` 的真动态图形内核（`AMVKit v0.5.0`）**
    - **虚拟摄像机自动跟焦与聚光灯（`cueCamera` + `drawSpotlight`）**：按台词 `cueIndex` 声明镜头推拉摇移轨迹（`focusX, focusY, zoom, spotlightR`），带平滑视差网格、呼吸运镜与焦点景深暗化，彻底消灭“死机位放 PPT 感”。
    - **真二阶阻尼弹簧物理与响应式信号（`spring` / `stagger` / `cueValue` / `rollingNumber`）**：内置解析解二阶微分弹簧（`bouncy / snappy / gentle`）、错峰入场与实时跳表计数器（同步刷新右上角 `40px` 巨幅指标）。
    - **具象物理与工程动态演员库（`AMVActors`）**：内置 `drawPhysicalMorph`（2.5D 等轴测三维铁芯/体积坍缩对比）、`drawTransformer`（螺旋绕组 + 安规隔离沟 + 扩散交变磁通波纹）、`drawOptocoupler`（红外 LED 发射飞行光子束触发光敏管）、`drawChipActor`（引脚脉冲功率/MCU 芯片）、`drawWaveScope`（动态相位/脉宽调制实时示波器）、`drawEvolvingPath`（一笔一划路径生长 + 沿线电荷粒子群）与 `drawCircumscribe`（流光绕框强调）。

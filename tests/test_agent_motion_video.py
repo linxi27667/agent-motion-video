@@ -12,7 +12,7 @@ from pathlib import Path
 import imageio_ffmpeg
 import pytest
 
-from agent_motion_video import SUPPORTED_PALETTES, __version__
+from agent_motion_video import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, __version__
 from agent_motion_video.audit import (
     audit_html_anti_slop,
     audit_html_layout_headless,
@@ -51,8 +51,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.4.2"
-    assert set(SUPPORTED_PALETTES) == {"obsidian", "paper", "daylight", "blueprint"}
+    assert __version__ == "0.5.0"
+    assert set(SUPPORTED_PALETTES) == {
+        "obsidian",
+        "paper",
+        "daylight",
+        "blueprint",
+        "theater",
+        "cosmos",
+        "reticle",
+        "warmnet",
+    }
+    assert set(SUPPORTED_THEMES) == {"vibe", "cinema", "split"}
+    assert set(SUPPORTED_ASPECTS) == {"16:9", "9:16"}
 
 
 def test_narration_breath_clause_splitting_and_pacing() -> None:
@@ -370,6 +381,33 @@ def test_palettes_amvkit_and_headless_layout_overlap_guard(tmp_path: Path) -> No
     js_bad = audit_html_layout_headless(broken_js_html, paper_dir / "manifest.json")
     assert js_bad["passed"] is False
     assert len(js_bad["js_errors"]) >= 1
+
+    # Vibe Knowledge Cinema (--theme vibe) in both 16:9 and vertical 9:16 must pass anti-slop, layout, and motion gates!
+    for aspect, exp_w, exp_h, vpal in [("16:9", 1920, 1080, "theater"), ("9:16", 1080, 1920, "warmnet")]:
+        vdir = tmp_path / f"vibe_{vpal}_{exp_w}x{exp_h}"
+        assert (
+            cli_main(
+                [
+                    "init",
+                    "--dir",
+                    str(vdir),
+                    "--theme",
+                    "vibe",
+                    "--palette",
+                    vpal,
+                    "--aspect",
+                    aspect,
+                ]
+            )
+            == 0
+        )
+        v_manifest = json.loads((vdir / "manifest.json").read_text(encoding="utf-8"))
+        assert v_manifest["width"] == exp_w and v_manifest["height"] == exp_h
+        assert audit_html_anti_slop(vdir / "studio.html")["passed"] is True
+        v_layout = audit_html_layout_headless(
+            vdir / "studio.html", vdir / "manifest.json", check_motion=True, min_motion_ratio=0.01
+        )
+        assert v_layout["passed"] is True, v_layout
 
 
 def test_cli_paper_palette_render_and_contact_sheet(

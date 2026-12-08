@@ -22,7 +22,7 @@ from .beat_bgm import (
     synthesize_vibe_bgm_wav,
 )
 from .renderer import detect_environment, render_project
-from .templates import SUPPORTED_PALETTES, scaffold_project
+from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, scaffold_project
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,15 +44,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--title", default="Code-Driven Product Demo", help="Project display title.")
     p_init.add_argument(
         "--theme",
-        choices=["cinema", "split"],
+        choices=list(SUPPORTED_THEMES),
         default="cinema",
-        help="Visual layout theme: 'cinema' (full-bleed stage + AMVKit + zero-box stroke subtitles) or 'split'.",
+        help="Visual layout theme: 'vibe' (borderless Vibe知识大赏 cinema + serif subtitles), 'cinema' (HUD stage), or 'split'.",
     )
     p_init.add_argument(
         "--palette",
         choices=list(SUPPORTED_PALETTES),
         default="obsidian",
-        help="Semantic background palette: 'obsidian' (dark), 'paper' (warm white explainer), 'daylight', or 'blueprint'.",
+        help="Atmosphere palette: 'theater', 'cosmos', 'reticle', 'warmnet', 'obsidian', 'paper', 'daylight', or 'blueprint'.",
+    )
+    p_init.add_argument(
+        "--aspect",
+        choices=list(SUPPORTED_ASPECTS),
+        default="16:9",
+        help="Video aspect ratio: '16:9' (1920x1080 landscape) or '9:16' (1080x1920 vertical Douyin/Reels).",
     )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing scaffold files.")
 
@@ -216,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             title=args.title,
             theme=args.theme,
             palette=args.palette,
+            aspect=args.aspect,
             force=args.force,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -568,7 +568,7 @@ def build_default_manifest(title: str = "Code-Driven Product Demo") -> dict:
                 "description": "自动将长句拆分为 10 至 16 字呼吸短句，并将每个章节的转场时长自动吸附至 1.0628 秒音乐节拍网格。",
                 "code": "$ amv beat-grid --duration 45 --beat-sec 1.0628\n$ amv synth-bgm --out bgm.wav --duration 45",
                 "metrics": [
-                    {"label": "默认播音音色", "value": "Yunyang -2%", "tone": "blue"},
+                    {"label": "默认解说音色", "value": "Yunxi +0%", "tone": "blue"},
                     {"label": "舒适语速", "value": "4.0 字/秒", "tone": "green"},
                     {"label": "节拍周期", "value": "1.0628 s", "tone": ""},
                     {"label": "四拍小节", "value": "4.2512 s", "tone": ""},

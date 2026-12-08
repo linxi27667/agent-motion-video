@@ -12,8 +12,8 @@ from pathlib import Path
 import edge_tts
 import imageio_ffmpeg
 
-DEFAULT_VOICE = "zh-CN-YunyangNeural"
-DEFAULT_RATE = "-2%"
+DEFAULT_VOICE = "zh-CN-YunxiNeural"
+DEFAULT_RATE = "+0%"
 DEFAULT_VOLUME = "+0%"
 
 _SENTENCE_SPLIT_RE = re.compile(r"([。！？；：，、,!?;:\n]+)")

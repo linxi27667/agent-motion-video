@@ -16,7 +16,7 @@
    - 通过 Playwright 驱动本机无头 Microsoft Edge / Google Chrome / Chromium，不依赖实时录屏时钟，逐帧调用 `window.renderSceneFrame(sceneKey, tLocal, subtitle, globalProgress)` 并通过 `image2pipe` 直喂 `imageio-ffmpeg` 编码器，100% 杜绝掉帧与画面撕裂。
 2. **播音级中英文呼吸断句与舒适语速（`narration.py`）**
    - 自动保护 `1920x1080`、`30fps`、`H.264` 等技术标识符不被切断，将密集技术长句拆分为 **10–16 字自然呼吸短句**（舒适语速约 `3.8–4.2 字/秒`）。
-   - 默认接入微软 `edge-tts` 播音男声 `zh-CN-YunyangNeural`（`-2%` 沉稳播音语速），支持片头吸气留白（`lead_in_sec`）与句尾呼吸留白（`tail_pad_sec`），并提供 `--tts-mode silent` 离线无网构建模式。
+   - 默认接入微软 `edge-tts` 清爽自然男声 `zh-CN-YunxiNeural`（`+0%` 原生自然语速，避免变调失真，靠短句气口控制节奏），支持片头吸气留白（`lead_in_sec`）与句尾呼吸留白（`tail_pad_sec`），并提供 `--tts-mode silent` 离线无网构建模式。
 3. **Vibe-Coding 音乐节拍网格与零版权程序化极简电子 BGM（`beat_bgm.py`）**
    - 内置经典 Vibe-Coding / `"We Never"` 极简电子黄金律动网格（**`1.0628s` 单拍 / `4.2512s` 四拍小节 / `0.092s` 起拍偏移**，亦支持任意自定义 `--bpm`），自动将每个章节转场吸附至节拍点。
    - 纯 Python 标准库（`wave` + `array`）程序化合成双声道立体声极简电子背景乐（`Am7 -> Fmaj7 -> Cmaj7 -> G6` 低频脉冲 + 温暖小七和弦铺底 + 反拍律动 + 小节首拍泛音），**100% 零版权风险、零外部音频素材依赖**。
@@ -32,7 +32,7 @@
 ```text
 manifest.json (章节文案 / 指标 / 节拍参数)
    │
-   ├─► [1. narration.py]  10-16字呼吸断句 -> edge-tts (Yunyang -2%) -> 句首句尾呼吸留白
+   ├─► [1. narration.py]  10-16字呼吸断句 -> edge-tts (Yunxi +0%) -> 句首句尾呼吸留白
    │
    ├─► [2. beat_bgm.py]   1.0628s 节拍吸附 -> 纯Python合成 Vibe BGM -> FFmpeg sidechaincompress (-18dB 闪避)
    │

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .agent_spec import build_agent_authoring_spec
 from .audit import (
     audit_html_anti_slop,
     audit_html_layout_headless,
@@ -91,11 +92,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 5. mix-bgm
     p_mix = sub.add_parser(
-        "mix-bgm", help="Mix narration audio/video with vocal-pocket EQ + dynamic sidechain-ducked BGM."
+        "mix-bgm", help="Mix narration audio/video with bundled/custom BGM, vocal-pocket EQ, and auto-trimming."
     )
     p_mix.add_argument("--video", required=True, type=Path, help="Input MP4 video or voiceover WAV/MP3.")
-    p_mix.add_argument("--bgm", required=True, type=Path, help="Input BGM WAV/MP3 file.")
+    p_mix.add_argument(
+        "--bgm",
+        default=None,
+        type=Path,
+        help="Optional BGM WAV/MP3 file (defaults to bundled project assets/default_bgm.mp3).",
+    )
     p_mix.add_argument("--out", required=True, type=Path, help="Output mixed MP4/WAV path.")
+    p_mix.add_argument(
+        "--bgm-start",
+        default=0.0,
+        type=float,
+        help="Start offset in seconds inside the BGM track before trimming to video duration (default 0.0).",
+    )
     p_mix.add_argument(
         "--under-voice-db", default=-18.0, type=float, help="Target BGM level under active speech."
     )
@@ -117,7 +129,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument(
         "--fps", default=None, type=int, help="Optional frame rate override (e.g. 30 or 60)."
     )
-    p_render.add_argument("--no-bgm", action="store_true", help="Disable procedural/custom BGM mixing.")
+    p_render.add_argument("--no-bgm", action="store_true", help="Disable BGM mixing.")
+    p_render.add_argument(
+        "--bgm-start",
+        default=None,
+        type=float,
+        help="Optional start offset in seconds inside bundled/custom BGM track before trimming to video duration.",
+    )
     p_render.add_argument(
         "--tts-mode",
         choices=["edge", "silent"],
@@ -186,6 +204,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         help="Minimum active SafeZone pixel change ratio per scene when --check-motion is set (default 0.015).",
     )
+    p_audit.add_argument(
+        "--min-camera-span",
+        default=0.0,
+        type=float,
+        help="Optional minimum camera zoom span (or >=40px focus pan) per scene to enforce K.cueCamera choreography.",
+    )
     p_audit.add_argument("--samples", default=4, type=int, help="Number of frames to sample across video.")
     p_audit.add_argument(
         "--expected-width", default=1920, type=int, help="Expected frame width (0 to skip)."
@@ -203,6 +227,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cs.add_argument("--cols", default=4, type=int, help="Grid columns (default 4).")
     p_cs.add_argument("--rows", default=4, type=int, help="Grid rows (default 4).")
     p_cs.add_argument("--tile-width", default=480, type=int, help="Per-cell thumbnail width in px (default 480).")
+
+    # 9. spec (LLM / Subagent authoring contract)
+    p_spec = sub.add_parser(
+        "spec", help="Output machine-verified AMVKit v0.6 camera + living-actor contract for LLM/Subagent video authoring."
+    )
+    p_spec.add_argument("--theme", choices=list(SUPPORTED_THEMES), default="cinema", help="Target theme.")
+    p_spec.add_argument("--palette", choices=list(SUPPORTED_PALETTES), default="paper", help="Target palette.")
 
     return parser
 
@@ -259,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
             source_media=args.video,
             bgm_media=args.bgm,
             out_media=args.out,
+            bgm_start_sec=args.bgm_start,
             bgm_under_voice_db=args.under_voice_db,
             vocal_pocket_eq=not args.no_vocal_pocket,
             voice_only_out=args.voice_only_out,
@@ -272,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             out_mp4=args.out,
             fps_override=args.fps,
             no_bgm=args.no_bgm,
+            bgm_start_sec=args.bgm_start,
             tts_mode=args.tts_mode,
             sync_mode=args.sync_mode,
             capture=args.capture,
@@ -291,12 +324,13 @@ def main(argv: list[str] | None = None) -> int:
             html_res = audit_html_anti_slop(args.html)
             report["html_audit"] = html_res
             report["passed"] = report["passed"] and html_res["passed"]
-            if args.check_layout or args.check_motion:
+            if args.check_layout or args.check_motion or args.min_camera_span > 0.0:
                 layout_res = audit_html_layout_headless(
                     args.html,
                     manifest_path=args.manifest,
                     check_motion=args.check_motion,
                     min_motion_ratio=args.min_motion_ratio,
+                    min_camera_span=args.min_camera_span,
                 )
                 report["layout_audit"] = layout_res
                 report["passed"] = report["passed"] and layout_res["passed"]
@@ -322,6 +356,11 @@ def main(argv: list[str] | None = None) -> int:
             rows=args.rows,
             tile_width=args.tile_width,
         )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "spec":
+        result = build_agent_authoring_spec(theme=args.theme, palette=args.palette)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

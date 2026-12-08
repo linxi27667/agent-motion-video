@@ -19,4 +19,5 @@ htmlcov/
 *.mp4
 *.wav
 *.mp3
+!src/agent_motion_video/assets/*.mp3
 .amv_cache/

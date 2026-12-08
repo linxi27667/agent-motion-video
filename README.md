@@ -10,12 +10,16 @@
 
 ---
 
-## 核心特性（v0.5.0 · 新增 Vibe 知识电影艺术引擎）
+## 核心特性（v0.6.0 · 连续多站点电影运镜 + 活体电路/射频/PCB 动态演员库 + `amv spec` 编导契约）
 
-0. **`--theme vibe` 无框沉浸「Vibe 知识电影」模式 + `16:9 / 9:16` 双画幅原生支持**
+0. **多站点电影运镜（`cueCamera`）+ 6 大活体硬件/射频/信号物理演员（`AMVActors v0.6.0`）**
+   - **兼顾系统全局架构与局部微观动画**：支持将完整电路/架构铺在暖白纸感（`paper`）或深色画布上，随每句口播（`cueIndex`）由 `K.cueCamera` 自动推拉摇移跟焦并平滑跨幕过渡，支持 `frameless: true` 去外框轻盈排版或柔和悬浮阴影。
+   - **新增 6 大活体硬件与信号物理演员**：`drawCrystalClock`（压电石英谐振子微振 + 双负载电容 + 锁相二分频双轨波形）、`drawFilterStage`（`lc_lowpass` / `ferrite_bead` / `rc_delay` 三模电路图元 + 高次谐波火花泄放接地 + 纯净输出波形）、`drawBalunStage`（`180°` 反相差分双臂 → `50Ω` LC 巴伦 → 天线磁力环辐射 → 卡片负载调制回波与 `RX/VMID` 检波）、`drawSpectrumBars`（实时频域 FFT 谐波衰减柱与二阶低通滚降包络线）、`drawPinBus`（SPI/I2C 多通道同步方波时钟与飞行比特包）、`drawPcbStackup`（四层板叠层剖面、散热地孔阵列与 `L1/L2` 镜像回流电流）。
+   - **内置 `amv spec` 大模型/子 Agent 零幻觉编导契约 + `--min-camera-span` 运镜跨度门禁**：一键导出机器校验的 `AMVKit v0.6.0` 签名与安全区规范，并在无头审计时自动量化 `camera_zoom_span` 与 `camera_pan_px`，彻底杜绝静态死机位。
+1. **`--theme vibe` 无框沉浸「Vibe 知识电影」模式 + `16:9 / 9:16` 双画幅原生支持**
    - 彻底剥离工业仪表盘顶栏/KPI 方框，采用 **100% 纯净无边电影画布 + 70% 负空间留白 + 思源宋体/衬线人文电影字幕**，并支持 `--aspect 16:9`（`1920×1080` 横屏剧场）与 `--aspect 9:16`（`1080×1920` 抖音竖屏全屏沉浸）。
    - 新增 **4 套百万赞知识大片氛围色板**：`theater`（45° 暖琥珀剧场聚光灯束 + 漂浮金尘 + 粉笔线稿小人/拟物试卷/3D 螺旋阶梯）、`cosmos`（深空傅里叶旋转本轮 + 加法辉光金色彗星笔尖）、`reticle`（精密旋转同心刻度雷达 + 巨幅动态主标题 + 英文字符乱码解码 `scrambleText`）、`warmnet`（暗褐发光时间轴断裂 + 背景巨字朱红印章 + 有机分叉星网）。
-1. **融合 `Motion Canvas` + `Remotion` + `Manim` 的真动态图形内核（`AMVKit v0.5.0`）**
+2. **融合 `Motion Canvas` + `Remotion` + `Manim` 的真动态图形内核（`AMVKit v0.6.0`）**
    - **虚拟摄像机自动跟焦与聚光灯（`cueCamera` + `drawSpotlight`）**：按台词 `cueIndex` 声明镜头推拉摇移轨迹（`focusX, focusY, zoom, spotlightR`），带平滑视差网格、呼吸运镜与焦点景深暗化，彻底消灭“死机位放 PPT 感”。
    - **真二阶阻尼弹簧物理与响应式信号（`spring` / `stagger` / `cueValue` / `rollingNumber`）**：内置解析解二阶微分弹簧（`bouncy / snappy / gentle`）、错峰入场与实时跳表计数器（同步刷新右上角 `40px` 巨幅指标）。
    - **具象物理与工程动态演员库（`AMVActors`）**：内置 `drawPhysicalMorph`（2.5D 等轴测三维铁芯/体积坍缩对比）、`drawTransformer`（螺旋绕组 + 安规隔离沟 + 扩散交变磁通波纹）、`drawOptocoupler`（红外 LED 发射飞行光子束触发光敏管）、`drawChipActor`（引脚脉冲功率/MCU 芯片）、`drawWaveScope`（动态相位/脉宽调制实时示波器）、`drawEvolvingPath`（一笔一划路径生长 + 沿线电荷粒子群）与 `drawCircumscribe`（流光绕框强调）。
@@ -61,17 +65,18 @@ uv run amv audit --video ./science_demo/explainer.mp4 --html ./science_demo/stud
 
 ---
 
-## CLI 命令参考（8 子命令）
+## CLI 命令参考（9 子命令）
 
 | 子命令 | 核心参数 | 用途说明 |
 | :--- | :--- | :--- |
 | `amv detect` | 无 | 检测 Python、内置 FFmpeg、Edge/Chrome 路径与中文字体 |
-| `amv init` | `--dir <dir> [--palette obsidian\|paper\|daylight\|blueprint] [--theme cinema\|split]` | 生成 `manifest.json` 与内置 `AMVKit` 的 `studio.html` |
+| `amv init` | `--dir <dir> [--palette paper\|obsidian\|...] [--theme cinema\|vibe\|split] [--aspect 16:9\|9:16]` | 生成 `manifest.json` 与内置 `AMVKit v0.6` 的 `studio.html` |
+| `amv spec` | `[--theme cinema] [--palette paper]` | 导出大模型 / 子 Agent 零幻觉编导契约（完整 `AMVKit v0.6` 算子签名、运镜规范与门禁） |
 | `amv beat-grid` | `--duration <sec> [--beat-sec 1.0628] [--bpm <n>]` | 输出精确到毫秒的节拍点（Beats）与小节首拍（Bars）JSON |
 | `amv synth-bgm` | `--out <wav> [--duration 30] [--beat-sec 1.0628]` | 纯 Python 生成零版权立体声 Vibe 极简电子背景乐 `.wav` |
-| `amv mix-bgm` | `--video <in> --bgm <bgm> --out <out> [--no-vocal-pocket]` | 执行 `1.65kHz -6dB` 人声凹槽 EQ + FFmpeg 动态侧链闪避混音 |
-| `amv render` | `--manifest <json> --out <mp4> [--capture png\|jpeg] [--supersample 1.5] [--workers N] [--speed 1.05]` | 原子级 `48kHz` 对齐与无头浏览器逐帧合成 H.264/AAC 成片 |
-| `amv audit` | `[--video <mp4>] [--html <html>] [--check-layout]` | 校验流规格、PPM 抽帧黑帧、反 AI 腔红线与 `AMVKit` 框体重叠越界 |
+| `amv mix-bgm` | `--video <in> --out <out> [--bgm <bgm>] [--bgm-start 0] [--no-vocal-pocket]` | 默认内置项目招牌配乐（`assets/default_bgm.mp3`）按视频时长自动裁剪淡出 + `1.65kHz -6dB` 人声凹槽侧链闪避 |
+| `amv render` | `--manifest <json> --out <mp4> [--bgm-start 0] [--capture png\|jpeg] [--supersample 1.5] [--workers N]` | 原子级 `48kHz` 对齐、内置配乐自动按片长裁剪淡出与无头浏览器逐帧合成 H.264/AAC 成片 |
+| `amv audit` | `[--video <mp4>] [--html <html>] [--check-layout] [--check-motion] [--min-camera-span 0.04]` | 校验流规格、PPM 黑帧、反 AI 腔红线、框体重叠越界、动态活跃度与真实运镜跨度 |
 | `amv contact-sheet` | `--video <mp4> --out <img.jpg> [--cols 4 --rows 4]` | 一键生成 `4×4` 全片均匀采样关键帧九宫格/十六宫格视觉速览图 |
 
 ---

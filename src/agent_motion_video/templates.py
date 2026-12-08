@@ -1014,6 +1014,28 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.closePath();
     },
 
+    drawSurfacePanel(ctx, x1, y1, w, h, opts) {
+      opts = opts || {};
+      if (opts.frameless) return;
+      const pal = ACTIVE_PALETTE;
+      ctx.save();
+      this.roundRectPath(ctx, x1, y1, w, h, opts.radius || 16);
+      if (!pal.isDark) {
+        ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+      }
+      ctx.fillStyle = opts.bg || pal.cardBg;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.lineWidth = opts.active ? 2.4 : 1.5;
+      ctx.strokeStyle = opts.active ? (opts.accent || pal.accentBlue) : pal.cardBorder;
+      ctx.stroke();
+      ctx.restore();
+    },
+
     drawCrispText(ctx, text, x, y, opts) {
       opts = opts || {};
       const pal = ACTIVE_PALETTE;
@@ -1912,6 +1934,692 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.fillText(it.displayValue || String(it.value || ""), x1 + w - 26, cy);
       });
       ctx.restore();
+    },
+
+    /* =========================================================================
+     * AMVActors v0.6.0: Living Hardware, RF, Signal-Processing & PCB Actors
+     * ========================================================================= */
+    drawCrystalClock(ctx, cfg) {
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 680, h = cfg.h || 265;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "crystal_clock", "crystal", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const divRatio = cfg.divRatio || 2;
+      const appear = cfg.appear !== undefined ? springEval(cfg.appear, "gentle") : 1.0;
+
+      ctx.save();
+      ctx.globalAlpha *= clamp(appear * 1.25, 0, 1);
+      this.drawSurfacePanel(ctx, x1, y1, w, h, { frameless: cfg.frameless, active: cfg.active, accent: pal.accentGold });
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, x1 + 24, y1 + 30, { size: 19, align: "left", color: pal.textPrimary });
+      }
+      if (cfg.badge) {
+        this.drawCrispText(ctx, cfg.badge, x1 + w - 24, y1 + 30, { size: 18, align: "right", color: pal.accentGold });
+      }
+
+      // Left: Vibrating Quartz Piezo Resonator Symbol + Dual Load Caps (e.g. C97/C98 22pF)
+      const qx = x1 + w * 0.23, qy = y1 + h * 0.54;
+      const vib = Math.sin(pulseT * Math.PI * 16) * 3.2;
+
+      // Standing wave acoustic halo around quartz crystal
+      for (let k = 0; k < 2; k++) {
+        const ph = ((pulseT * 2.2 + k * 0.5) % 1.0 + 1.0) % 1.0;
+        ctx.save();
+        ctx.strokeStyle = pal.accentGold;
+        ctx.globalAlpha *= (1 - ph) * 0.50;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(qx, qy, 26 + ph * 44, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Crystal electrodes + vibrating quartz slab
+      ctx.strokeStyle = pal.textPrimary;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(qx - 48, qy); ctx.lineTo(qx - 22, qy);
+      ctx.moveTo(qx + 22, qy); ctx.lineTo(qx + 48, qy);
+      ctx.moveTo(qx - 22, qy - 24); ctx.lineTo(qx - 22, qy + 24);
+      ctx.moveTo(qx + 22, qy - 24); ctx.lineTo(qx + 22, qy + 24);
+      ctx.stroke();
+
+      ctx.fillStyle = pal.accentGold;
+      ctx.strokeStyle = pal.accentGold;
+      ctx.lineWidth = 2.4;
+      this.roundRectPath(ctx, qx - 13 + vib, qy - 28, 26, 56, 4);
+      ctx.globalAlpha *= 0.25;
+      ctx.fill();
+      ctx.globalAlpha /= 0.25;
+      this.roundRectPath(ctx, qx - 13 + vib, qy - 28, 26, 56, 4);
+      ctx.stroke();
+
+      // Dual load capacitors to GND (C1 / C2)
+      [-42, 42].forEach((dx) => {
+        const lx = qx + dx;
+        ctx.strokeStyle = pal.accentBlue;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(lx, qy); ctx.lineTo(lx, qy + 26);
+        ctx.moveTo(lx - 11, qy + 26); ctx.lineTo(lx + 11, qy + 26);
+        ctx.moveTo(lx - 11, qy + 33); ctx.lineTo(lx + 11, qy + 33);
+        ctx.moveTo(lx, qy + 33); ctx.lineTo(lx, qy + 48);
+        ctx.moveTo(lx - 10, qy + 48); ctx.lineTo(lx + 10, qy + 48);
+        ctx.moveTo(lx - 6, qy + 53); ctx.lineTo(lx + 6, qy + 53);
+        ctx.stroke();
+      });
+      this.drawCrispText(ctx, cfg.crystalLabel || "X5 · 27.12MHz", qx, qy - 46, { size: 17, color: pal.accentGold });
+      this.drawCrispText(ctx, cfg.capLabel || "C97/C98 · 22pF×2", qx, y1 + h - 22, { size: 15, color: pal.textSecondary });
+
+      // Right: Dual Synchronized Wave Track (Top = Base Crystal f0, Bottom = ÷N Carrier f0/N)
+      const wx = x1 + w * 0.44, ww = w * 0.51;
+      const wyTop = y1 + h * 0.41, wyBot = y1 + h * 0.72;
+
+      // Divider pill between tracks
+      this.drawCrispText(ctx, cfg.divLabel || ("÷" + divRatio + " 锁相分频 -> 13.56MHz 载波"), wx + ww * 0.5, y1 + h * 0.565, {
+        size: 16, color: pal.accentGreen
+      });
+
+      const drawTrack = (ty, cycles, col, isSquare) => {
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        for (let i = 0; i <= 140; i++) {
+          const u = i / 140;
+          const ph = u * Math.PI * 2 * cycles - pulseT * 14;
+          const s = isSquare ? Math.tanh(Math.sin(ph) * 4.5) : Math.sin(ph);
+          const px = wx + u * ww;
+          const py = ty - s * 20;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawTrack(wyTop, 6.0, pal.accentGold, false);
+      drawTrack(wyBot, 6.0 / Math.max(1, divRatio), pal.accentGreen, false);
+
+      ctx.restore();
+    },
+
+    drawFilterStage(ctx, cfg) {
+      // Animated LC Low-Pass / Ferrite-Bead / RC Reset-Delay Schematic & Live Signal Filter Actor
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 860, h = cfg.h || 280;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "filter_stage", "filter", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const mode = cfg.mode || "lc_lowpass"; // "lc_lowpass" | "ferrite_bead" | "rc_delay"
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const cleanP = cfg.cleanProgress !== undefined ? clamp(cfg.cleanProgress, 0, 1) : 1.0;
+
+      ctx.save();
+      this.drawSurfacePanel(ctx, x1, y1, w, h, { frameless: cfg.frameless, active: cfg.active, accent: pal.accentBlue });
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, x1 + 24, y1 + 30, { size: 19, align: "left", color: pal.textPrimary });
+      }
+      if (cfg.cutoffLabel) {
+        this.drawCrispText(ctx, cfg.cutoffLabel, x1 + w - 24, y1 + 30, { size: 18, align: "right", color: pal.accentGreen });
+      }
+
+      const midY = y1 + h * 0.49;
+      const inX1 = x1 + 34, inX2 = cx - 108;
+      const outX1 = cx + 108, outX2 = x1 + w - 34;
+
+      // 1. Left Input Wave (Noisy multi-harmonic RF or high-ripple power rail or step edge)
+      ctx.save();
+      ctx.strokeStyle = mode === "rc_delay" ? pal.accentBlue : pal.accentRed;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      for (let i = 0; i <= 110; i++) {
+        const u = i / 110;
+        const px = lerp(inX1, inX2, u);
+        let val = 0;
+        if (mode === "ferrite_bead") {
+          val = 0.25 + 0.55 * Math.sin(u * 38 - pulseT * 20) + 0.30 * Math.cos(u * 71 - pulseT * 31);
+        } else if (mode === "rc_delay") {
+          val = u < 0.18 ? -0.75 : 0.75;
+        } else {
+          val = 0.62 * Math.sin(u * Math.PI * 6 - pulseT * 11)
+              + 0.34 * Math.sin(u * Math.PI * 18 - pulseT * 24)
+              + 0.22 * Math.sin(u * Math.PI * 30 - pulseT * 36);
+        }
+        const py = midY - clamp(val, -1.05, 1.05) * 38;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+      this.drawCrispText(ctx, cfg.inLabel || (mode === "ferrite_bead" ? "含 13.56MHz 尖峰脉冲" : "基波 + 2/3 次高次谐波"), (inX1 + inX2) / 2, y1 + h - 26, {
+        size: 16, color: mode === "rc_delay" ? pal.accentBlue : pal.accentRed
+      });
+
+      // 2. Center Schematic Filter Component (Inductor arches / Ferrite cylinder / Resistor + Shunt C to GND)
+      ctx.save();
+      ctx.strokeStyle = pal.accentGold;
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(inX2, midY);
+      ctx.lineTo(cx - 64, midY);
+      ctx.stroke();
+
+      if (mode === "ferrite_bead") {
+        // Angled Ferrite Bead cylinder block
+        ctx.save();
+        ctx.translate(cx - 12, midY);
+        ctx.fillStyle = pal.accentGold;
+        this.roundRectPath(ctx, -44, -15, 88, 30, 8);
+        ctx.globalAlpha = 0.22;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = pal.accentGold;
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+        // Diagonal lossy impedance hash bars
+        for (let k = -24; k <= 24; k += 16) {
+          ctx.beginPath();
+          ctx.moveTo(k - 6, 11); ctx.lineTo(k + 6, -11);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (mode === "rc_delay") {
+        // Precision zigzag/rectangular IEC resistor symbol
+        this.roundRectPath(ctx, cx - 56, midY - 12, 84, 24, 4);
+        ctx.stroke();
+      } else {
+        // Classic 4-arch copper inductor coil (e.g. L7/L8 560nH)
+        ctx.beginPath();
+        for (let a = 0; a < 4; a++) {
+          const ax = cx - 48 + a * 24;
+          ctx.arc(ax, midY, 12, Math.PI, 0, false);
+        }
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(cx + 36, midY);
+      ctx.lineTo(outX1, midY);
+      ctx.stroke();
+
+      // Shunt Capacitor to GND + Animated Noise Sparks Draining to GND!
+      const capX = cx + 62;
+      ctx.strokeStyle = pal.accentBlue;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(capX, midY); ctx.lineTo(capX, midY + 34);
+      ctx.moveTo(capX - 18, midY + 34); ctx.lineTo(capX + 18, midY + 34);
+      ctx.moveTo(capX - 18, midY + 44); ctx.lineTo(capX + 18, midY + 44);
+      ctx.moveTo(capX, midY + 44); ctx.lineTo(capX, midY + 70);
+      ctx.moveTo(capX - 16, midY + 70); ctx.lineTo(capX + 16, midY + 70);
+      ctx.moveTo(capX - 10, midY + 76); ctx.lineTo(capX + 10, midY + 76);
+      ctx.moveTo(capX - 4, midY + 82); ctx.lineTo(capX + 4, midY + 82);
+      ctx.stroke();
+
+      // Animated high-frequency noise particles shunting down into GND!
+      if (mode !== "rc_delay") {
+        for (let p = 0; p < 3; p++) {
+          const u = ((pulseT * 2.4 + p / 3) % 1.0 + 1.0) % 1.0;
+          const py = lerp(midY + 4, midY + 68, u);
+          ctx.fillStyle = pal.accentRed;
+          ctx.globalAlpha = (1 - u * 0.75) * cleanP;
+          ctx.beginPath();
+          ctx.arc(capX + Math.sin(u * 12 + p) * 4, py, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      this.drawCrispText(ctx, cfg.seriesLabel || (mode === "ferrite_bead" ? "L6 · 120Ω@100MHz" : "L7/L8 · 560nH"), cx - 10, midY - 34, {
+        size: 17, color: pal.accentGold
+      });
+      this.drawCrispText(ctx, cfg.shuntLabel || "C110/C111 · 220pF 泄放接地", cx + 62, y1 + h - 26, {
+        size: 15, color: pal.accentBlue
+      });
+
+      // 3. Right Output Wave (Pure fundamental 13.56MHz sine / flat clean DC / smooth RC charging curve)
+      ctx.save();
+      ctx.strokeStyle = pal.accentGreen;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      for (let i = 0; i <= 110; i++) {
+        const u = i / 110;
+        const px = lerp(outX1, outX2, u);
+        let val = 0;
+        if (mode === "ferrite_bead") {
+          const remRipple = (1 - cleanP) * 0.45 * Math.sin(u * 40 - pulseT * 20);
+          val = 0.32 + remRipple;
+        } else if (mode === "rc_delay") {
+          const charge = u < 0.12 ? -0.75 : (-0.75 + 1.50 * (1 - Math.exp(-(u - 0.12) * 5.2)));
+          val = charge;
+        } else {
+          const cleanSine = 0.68 * Math.sin(u * Math.PI * 6 - pulseT * 11);
+          const dirtyRem = (1 - cleanP) * 0.32 * Math.sin(u * Math.PI * 22 - pulseT * 26);
+          val = cleanSine + dirtyRem;
+        }
+        const py = midY - clamp(val, -1.05, 1.05) * 38;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      this.drawCrispText(ctx, cfg.outLabel || (mode === "ferrite_bead" ? "纯净 TVDD 供电" : "纯净 13.56MHz 正弦基波"), (outX1 + outX2) / 2, y1 + h - 26, {
+        size: 16, color: pal.accentGreen
+      });
+      ctx.restore();
+    },
+
+    drawBalunStage(ctx, cfg) {
+      // Differential TX1/TX2 (180° antiphase) -> 50Ω LC Balun -> IPEX/SMA Antenna -> NFC Card Backscatter -> RX+VMID
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 1120, h = cfg.h || 350;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "balun_stage", "balun", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const showCard = cfg.showCard !== false;
+      const rxActive = cfg.rxActive !== undefined ? clamp(cfg.rxActive, 0, 1) : (showCard ? 1.0 : 0.0);
+
+      ctx.save();
+      this.drawSurfacePanel(ctx, x1, y1, w, h, { frameless: cfg.frameless, active: cfg.active, accent: pal.accentGold });
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, x1 + 26, y1 + 30, { size: 20, align: "left", color: pal.textPrimary });
+      }
+      if (cfg.readout) {
+        this.drawCrispText(ctx, cfg.readout, x1 + w - 26, y1 + 30, { size: 18, align: "right", color: pal.accentGreen });
+      }
+
+      const txStart = x1 + 44, balX = x1 + w * 0.40, antX = x1 + w * 0.67, cardX = x1 + w * 0.87;
+      const topY = y1 + h * 0.36, botY = y1 + h * 0.66, midY = (topY + botY) / 2;
+
+      // 1. Differential TX1 (0°) & TX2 (180° out of phase) traveling waves
+      const drawArmWave = (ay, phaseShift, col, label) => {
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        for (let i = 0; i <= 90; i++) {
+          const u = i / 90;
+          const px = lerp(txStart, balX - 72, u);
+          const py = ay - Math.sin(u * Math.PI * 5 - pulseT * 12 + phaseShift) * 20;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+        this.drawCrispText(ctx, label, txStart + 10, ay - 30, { size: 16, align: "left", color: col });
+      };
+      drawArmWave(topY, 0, pal.accentGold, cfg.tx1Label || "TX1 (+相 · R163 1.5Ω)");
+      drawArmWave(botY, Math.PI, pal.accentBlue, cfg.tx2Label || "TX2 (-相 · R164 1.5Ω)");
+
+      // 2. Central LC Lattice Balun Bridge (Differential -> 50Ω Single-Ended)
+      const bw = 148, bh = botY - topY + 66;
+      ctx.save();
+      this.roundRectPath(ctx, balX - bw / 2, midY - bh / 2, bw, bh, 14);
+      ctx.fillStyle = pal.isDark ? "rgba(251, 191, 36, 0.10)" : "rgba(217, 119, 6, 0.08)";
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = pal.accentGold;
+      ctx.stroke();
+
+      // Lattice cross lines symbolizing LC phase synthesis
+      ctx.strokeStyle = pal.accentGold;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(balX - 46, topY); ctx.lineTo(balX + 46, midY);
+      ctx.moveTo(balX - 46, botY); ctx.lineTo(balX + 46, midY);
+      ctx.stroke();
+      ctx.restore();
+
+      this.drawCrispText(ctx, cfg.balunTitle || "LC 巴伦变换", balX, midY - 12, { size: 18, color: pal.textPrimary });
+      this.drawCrispText(ctx, cfg.balunSub || "L10/L11 + C112~115", balX, midY + 14, { size: 14, color: pal.accentGold });
+
+      // 3. Merged Double-Amplitude 50Ω Single-Ended Coax Feed -> IPEX/SMA Antenna Loop
+      ctx.save();
+      ctx.strokeStyle = pal.accentGreen;
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 70; i++) {
+        const u = i / 70;
+        const px = lerp(balX + bw / 2, antX - 18, u);
+        const py = midY - Math.sin(u * Math.PI * 4 - pulseT * 12) * 28;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+      this.drawCrispText(ctx, cfg.feedLabel || "50Ω 单端馈线 · JP4(IPEX)/JP5(SMA)", (balX + bw / 2 + antX) / 2, midY - 44, {
+        size: 16, color: pal.accentGreen
+      });
+
+      // Antenna coil / SMA port + Radiating 13.56MHz Magnetic Field Rings
+      ctx.save();
+      ctx.strokeStyle = pal.accentGreen;
+      ctx.lineWidth = 4.0;
+      ctx.beginPath();
+      ctx.ellipse(antX, midY, 16, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let r = 0; r < 4; r++) {
+        const ph = ((pulseT * 1.6 + r / 4) % 1.0 + 1.0) % 1.0;
+        ctx.strokeStyle = pal.accentGreen;
+        ctx.globalAlpha = (1 - ph) * 0.72;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(antX + 10, midY, 22 + ph * (cardX - antX - 24), -0.68, 0.68);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 4. Optional Approaching NFC Card + 847kHz Load-Modulation Backscatter & RX/VMID Demodulation Tap!
+      if (showCard) {
+        const hoverX = cardX + Math.sin(pulseT * Math.PI * 2) * 8;
+        ctx.save();
+        this.roundRectPath(ctx, hoverX - 44, midY - 58, 88, 116, 10);
+        ctx.fillStyle = pal.isDark ? "rgba(56, 189, 248, 0.14)" : "rgba(22, 119, 255, 0.10)";
+        ctx.fill();
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = pal.accentBlue;
+        ctx.stroke();
+        // Internal card coil loop
+        this.roundRectPath(ctx, hoverX - 30, midY - 42, 60, 84, 6);
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+        this.drawCrispText(ctx, cfg.cardLabel || "NFC 卡线圈", hoverX, midY, { size: 15, color: pal.accentBlue });
+
+        // Reverse backscatter wave arcs (blue)
+        if (rxActive > 0.05) {
+          ctx.save();
+          for (let b = 0; b < 3; b++) {
+            const ph = ((pulseT * 2.1 + b / 3) % 1.0 + 1.0) % 1.0;
+            ctx.strokeStyle = pal.accentBlue;
+            ctx.globalAlpha = (1 - ph) * 0.75 * rxActive;
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([6, 5]);
+            ctx.beginPath();
+            ctx.arc(hoverX - 36, midY, 18 + ph * (hoverX - antX - 32), Math.PI - 0.58, Math.PI + 0.58);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
+
+      // RX + VMID Demodulation Return Branch along bottom
+      if (rxActive > 0.05) {
+        const rxY = y1 + h - 34;
+        this.drawEvolvingPath(ctx, {
+          points: [[balX - 96, topY + 14], [balX - 96, rxY], [txStart + 36, rxY]],
+          progress: rxActive,
+          color: pal.accentBlue,
+          width: 2.8,
+          particles: 3,
+          pulseT: pulseT * 2.0,
+          particleColor: pal.accentBlue,
+          label: cfg.rxLabel || "RX检波回传: R165(2.7kΩ) -> C116(1nF)隔直 + R166(1kΩ)/VMID偏置",
+          labelDy: -16,
+          labelSize: 15
+        });
+      }
+
+      ctx.restore();
+    },
+
+    drawSpectrumBars(ctx, cfg) {
+      // Frequency-Domain Harmonic Attenuation Visualizer (e.g., 13.56MHz pass vs 27.12/40.68MHz harmonic crush)
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 680, h = cfg.h || 265;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "spectrum_bars", "spectrum", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const filtP = cfg.filterProgress !== undefined ? springEval(cfg.filterProgress, "gentle") : 1.0;
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+
+      ctx.save();
+      this.drawSurfacePanel(ctx, x1, y1, w, h, { frameless: cfg.frameless, active: cfg.active, accent: pal.accentGreen });
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, x1 + 24, y1 + 30, { size: 19, align: "left", color: pal.textPrimary });
+      }
+      if (cfg.cutoffText) {
+        this.drawCrispText(ctx, cfg.cutoffText, x1 + w - 24, y1 + 30, { size: 17, align: "right", color: pal.accentGold });
+      }
+
+      const gx1 = x1 + 48, gx2 = x1 + w - 38, gy1 = y1 + 62, gy2 = y1 + h - 46;
+      const gw = gx2 - gx1, gh = gy2 - gy1;
+
+      // Baseline & grid
+      ctx.strokeStyle = pal.grid;
+      ctx.lineWidth = 1;
+      for (let k = 0; k <= 3; k++) {
+        const ly = gy1 + (gh * k) / 3;
+        ctx.beginPath(); ctx.moveTo(gx1, ly); ctx.lineTo(gx2, ly); ctx.stroke();
+      }
+
+      const bars = cfg.bars || [
+        { label: "13.56MHz 基波", raw: 0.95, filtered: 0.94, color: pal.accentGreen },
+        { label: "27.12MHz 二次", raw: 0.68, filtered: 0.12, color: pal.accentRed },
+        { label: "40.68MHz 三次", raw: 0.52, filtered: 0.06, color: pal.accentRed },
+        { label: "54.24MHz 四次", raw: 0.36, filtered: 0.03, color: pal.accentRed }
+      ];
+
+      const slotW = gw / Math.max(1, bars.length);
+      bars.forEach((b, idx) => {
+        const bx = gx1 + slotW * (idx + 0.5);
+        const bw = Math.min(54, slotW * 0.48);
+        const jitter = 0.018 * Math.sin(pulseT * 14 + idx * 2.1);
+        const curH = clamp(lerp(b.raw, b.filtered, clamp(filtP, 0, 1.05)) + jitter, 0.03, 1.0) * gh;
+
+        // Ghost unfiltered outline when filtered down
+        if (b.raw > b.filtered + 0.1 && filtP > 0.15) {
+          ctx.save();
+          ctx.strokeStyle = pal.textMuted;
+          ctx.globalAlpha = 0.32;
+          ctx.setLineDash([4, 4]);
+          this.roundRectPath(ctx, bx - bw / 2, gy2 - b.raw * gh, bw, b.raw * gh, 6);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        ctx.fillStyle = b.color || pal.accentBlue;
+        this.roundRectPath(ctx, bx - bw / 2, gy2 - curH, bw, curH, 6);
+        ctx.fill();
+
+        this.drawCrispText(ctx, b.label, bx, gy2 + 22, { size: 15, color: pal.textSecondary });
+      });
+
+      // Animated LC Low-Pass Transfer Curve overlay (fc cutoff knee)
+      if (filtP > 0.05) {
+        const kneeU = cfg.cutoffU || 0.30;
+        ctx.save();
+        ctx.strokeStyle = pal.accentGold;
+        ctx.globalAlpha = clamp(filtP, 0, 1);
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        for (let i = 0; i <= 90; i++) {
+          const u = i / 90;
+          const ratio = u / Math.max(0.05, kneeU);
+          const gain = 1 / Math.sqrt(1 + Math.pow(ratio, 4)); // 2nd-order LC Butterworth/rolloff
+          const px = gx1 + u * gw;
+          const py = gy2 - (0.06 + 0.88 * gain) * gh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    },
+
+    drawPinBus(ctx, cfg) {
+      // Multi-Lane Digital Bus (SPI / I2C / Control Lines) with Pull-Up Indicators & Live Traveling Bit Packets
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 780, h = cfg.h || 295;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "pin_bus", "bus", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const lanes = cfg.lanes || [
+        { name: "SCK (Pin 30)", dir: "right", kind: "clock", color: pal.accentGold },
+        { name: "MOSI (Pin 28)", dir: "right", kind: "data", color: pal.accentBlue },
+        { name: "MISO (Pin 29)", dir: "left", kind: "data", color: pal.accentGreen },
+        { name: "CS_N · R160 10k↑", dir: "right", kind: "ctrl", color: pal.accentBlue },
+        { name: "IRQ · R161 10k↑", dir: "left", kind: "irq", color: pal.accentGold }
+      ];
+
+      ctx.save();
+      this.drawSurfacePanel(ctx, x1, y1, w, h, { frameless: cfg.frameless, active: cfg.active, accent: pal.accentBlue });
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, x1 + 24, y1 + 30, { size: 19, align: "left", color: pal.textPrimary });
+      }
+      if (cfg.strapBadge) {
+        this.drawCrispText(ctx, cfg.strapBadge, x1 + w - 24, y1 + 30, { size: 17, align: "right", color: pal.accentGreen });
+      }
+
+      const lx1 = x1 + 215, lx2 = x1 + w - 42;
+      const topY = y1 + 66;
+      const rowH = (h - 84) / Math.max(1, lanes.length);
+
+      lanes.forEach((ln, idx) => {
+        const ly = topY + (idx + 0.5) * rowH;
+        const col = ln.color || pal.accentBlue;
+
+        this.drawCrispText(ctx, ln.name, x1 + 24, ly, { size: 16, align: "left", color: pal.textSecondary });
+
+        // Base bus trace
+        ctx.strokeStyle = pal.progTrack;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(lx1, ly); ctx.lineTo(lx2, ly);
+        ctx.stroke();
+
+        if (ln.kind === "clock") {
+          // Live square clock train
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let i = 0; i <= 96; i++) {
+            const u = i / 96;
+            const s = Math.sin(u * Math.PI * 16 - pulseT * 18) >= 0 ? 1 : -1;
+            const px = lerp(lx1, lx2, u);
+            const py = ly - s * 8;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        } else {
+          // Active signal trace + flying bit packets
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(lx1, ly); ctx.lineTo(lx2, ly);
+          ctx.stroke();
+          ctx.globalAlpha = 1.0;
+
+          for (let p = 0; p < 3; p++) {
+            const rawU = ((pulseT * 1.5 + p / 3 + idx * 0.17) % 1.0 + 1.0) % 1.0;
+            const u = ln.dir === "left" ? (1 - rawU) : rawU;
+            const px = lerp(lx1 + 12, lx2 - 12, u);
+            ctx.fillStyle = col;
+            this.roundRectPath(ctx, px - 10, ly - 7, 20, 14, 5);
+            ctx.fill();
+          }
+        }
+      });
+
+      ctx.restore();
+    },
+
+    drawPcbStackup(ctx, cfg) {
+      // 4-Layer PCB Stackup Cross-Section, Return-Current Mirror & QFN Thermal Via Array Actor
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 960, h = cfg.h || 285;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "pcb_stackup", "pcb", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+
+      ctx.save();
+      this.drawSurfacePanel(ctx, x1, y1, w, h, { frameless: cfg.frameless, active: cfg.active, accent: pal.accentGreen });
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, x1 + 24, y1 + 30, { size: 19, align: "left", color: pal.textPrimary });
+      }
+      if (cfg.badge) {
+        this.drawCrispText(ctx, cfg.badge, x1 + w - 24, y1 + 30, { size: 17, align: "right", color: pal.accentGreen });
+      }
+
+      const sx1 = x1 + 42, sw = w - 84;
+      const layers = cfg.layers || [
+        { name: "L1 Top · 50Ω 射频微带线 & QFN-40 贴装层", y: y1 + 78, h: 16, col: pal.accentGold },
+        { name: "L2 GND · 完整零割裂参考地平面（镜像回流层）", y: y1 + 126, h: 16, col: pal.accentGreen },
+        { name: "L3 PWR · 多域退耦电源内层（3.3V / DVDD）", y: y1 + 174, h: 16, col: pal.accentBlue },
+        { name: "L4 Bot · 底层低速控制信号与缝合地铜", y: y1 + 222, h: 16, col: pal.textMuted }
+      ];
+
+      // FR-4 Dielectric Core background between L1..L4
+      ctx.fillStyle = pal.isDark ? "rgba(16, 185, 129, 0.07)" : "rgba(5, 150, 105, 0.06)";
+      ctx.fillRect(sx1, layers[0].y + 8, sw, layers[layers.length - 1].y - layers[0].y);
+
+      layers.forEach((ly) => {
+        ctx.fillStyle = ly.col;
+        ctx.globalAlpha = 0.85;
+        this.roundRectPath(ctx, sx1, ly.y, sw, ly.h, 4);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+        this.drawCrispText(ctx, ly.name, sx1 + 16, ly.y - 12, { size: 15, align: "left", color: ly.col });
+      });
+
+      // QFN-40 EP Thermal Pad + Stitching GND Via Columns on Left
+      const qfnX = sx1 + sw * 0.18;
+      ctx.fillStyle = pal.textPrimary;
+      this.roundRectPath(ctx, qfnX - 58, layers[0].y - 22, 116, 20, 4);
+      ctx.fill();
+      this.drawCrispText(ctx, cfg.chipLabel || "U23 QFN-40 EP焊盘", qfnX, layers[0].y - 34, { size: 15, color: pal.textPrimary });
+
+      for (let v = -1; v <= 1; v++) {
+        const vx = qfnX + v * 28;
+        ctx.fillStyle = pal.accentGreen;
+        ctx.fillRect(vx - 4, layers[0].y, 8, layers[3].y + layers[3].h - layers[0].y);
+      }
+
+      // Forward 50Ω RF Signal Pulse on L1 -> Mirrored Tight Return Current on L2 GND!
+      const rfStart = sx1 + sw * 0.36, rfEnd = sx1 + sw * 0.93;
+      for (let p = 0; p < 4; p++) {
+        const u = ((pulseT * 1.6 + p / 4) % 1.0 + 1.0) % 1.0;
+        const fx = lerp(rfStart, rfEnd, u);
+        // Forward RF packet on L1 (rightward)
+        ctx.fillStyle = pal.accentGold;
+        ctx.beginPath();
+        ctx.arc(fx, layers[0].y + 8, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Mirrored return packet on L2 GND directly underneath (leftward)
+        const rx = lerp(rfEnd, rfStart, u);
+        ctx.fillStyle = pal.accentGreen;
+        ctx.beginPath();
+        ctx.arc(rx, layers[1].y + 8, 6.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   };
 
@@ -2090,11 +2798,16 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
 
     const canvas = document.getElementById("hero-canvas");
     const ctx = canvas.getContext("2d");
+    // Smooth cinematic micro-dissolve & subtle zoom settle on scene entrance (first 10% of tLocal)
+    const enterAlpha = tLocal < 0.07 ? (0.45 + 0.55 * easeOutCubic(tLocal / 0.07)) : 1.0;
+    ctx.save();
+    ctx.globalAlpha = enterAlpha;
     if (typeof window.drawCustomScene === "function") {
-      window.drawCustomScene(ctx, sc, tLocal, cueIndex, cueProgress, window.AMVKit);
+      window.drawCustomScene(ctx, sc, tLocal, cueIndex, cueProgress, window.AMVKit, globalProgress);
     } else {
       drawDefaultExplainerScene(ctx, sc, tLocal, cueIndex, cueProgress);
     }
+    ctx.restore();
   };
 
   window.renderFullBleed = window.renderSceneFrame;

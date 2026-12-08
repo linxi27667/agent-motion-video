@@ -128,6 +128,7 @@ def audit_html_layout_headless(
     manifest_path: Path | None = None,
     check_motion: bool = False,
     min_motion_ratio: float = 0.015,
+    min_camera_span: float = 0.0,
 ) -> dict:
     """Run headless browser across scenes/cues to catch JS errors, AMVKit overlaps, safe-zone breaches, and static PPT slides."""
     from .renderer import detect_browser_executable
@@ -180,6 +181,7 @@ def audit_html_layout_headless(
             clauses = sc.get("clauses") or sc.get("subtitles") or ["Sample"]
             n_cues = max(1, len(clauses))
             zooms_seen: list[float] = []
+            foci_seen: list[tuple[float, float]] = []
             best_active_ratio = 0.0
             best_mean_delta = 0.0
 
@@ -207,6 +209,9 @@ def audit_html_layout_headless(
                     if diag:
                         if "cam_zoom" in diag:
                             zooms_seen.append(float(diag["cam_zoom"]))
+                        cf = diag.get("cam_focus")
+                        if isinstance(cf, list) and len(cf) >= 2:
+                            foci_seen.append((float(cf[0]), float(cf[1])))
                         if diag.get("overlap_count", 0) > 0:
                             layout_issues.append(
                                 {
@@ -244,12 +249,20 @@ def audit_html_layout_headless(
                         best_mean_delta = mean_delta
 
             zoom_span = (max(zooms_seen) - min(zooms_seen)) if len(zooms_seen) >= 2 else 0.0
+            pan_px = 0.0
+            if len(foci_seen) >= 2:
+                pan_px = max(
+                    math.hypot(a[0] - b[0], a[1] - b[1])
+                    for idx_a, a in enumerate(foci_seen)
+                    for b in foci_seen[idx_a + 1 :]
+                )
             scene_motion.append(
                 {
                     "scene": sk,
                     "active_pixel_ratio": round(best_active_ratio, 4),
                     "mean_luma_delta": round(best_mean_delta, 3),
                     "camera_zoom_span": round(zoom_span, 4),
+                    "camera_pan_px": round(pan_px, 1),
                 }
             )
             if check_motion and best_active_ratio < min_motion_ratio:
@@ -262,7 +275,21 @@ def audit_html_layout_headless(
                         "hint": (
                             "Scene motion energy is too low (resembles a static PPT slide). "
                             "Wrap scene in K.cueCamera(...) with distinct zoom/focus stops and use kinetic actors "
-                            "(drawPhysicalMorph, drawTransformer, drawOptocoupler, drawChipActor, drawWaveScope, drawEvolvingPath)."
+                            "(drawCrystalClock, drawFilterStage, drawBalunStage, drawSpectrumBars, drawPinBus, drawPcbStackup, drawWaveScope)."
+                        ),
+                    }
+                )
+            if min_camera_span > 0.0 and zoom_span < min_camera_span and pan_px < 40.0:
+                layout_issues.append(
+                    {
+                        "scene": sk,
+                        "kind": "static_camera_choreography",
+                        "camera_zoom_span": round(zoom_span, 4),
+                        "camera_pan_px": round(pan_px, 1),
+                        "required_min_zoom_span": min_camera_span,
+                        "hint": (
+                            "Virtual camera did not pan or zoom across clauses. "
+                            "Pass 2-4 distinct {focusX, focusY, zoom} stops to K.cueCamera(...) so the camera tracks each spoken subsystem."
                         ),
                     }
                 )

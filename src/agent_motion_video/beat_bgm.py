@@ -18,6 +18,14 @@ from .narration import probe_media_duration
 DEFAULT_BEAT_SEC = 1.0628
 DEFAULT_BAR_BEATS = 4
 DEFAULT_BEAT_OFFSET_SEC = 0.092
+DEFAULT_BUNDLED_BGM_PATH = Path(__file__).resolve().parent / "assets" / "default_bgm.mp3"
+
+
+def get_default_bgm_path() -> Path:
+    """Return the built-in signature project BGM track (`assets/default_bgm.mp3`)."""
+    if not DEFAULT_BUNDLED_BGM_PATH.exists():
+        raise FileNotFoundError(f"Bundled project BGM not found: {DEFAULT_BUNDLED_BGM_PATH}")
+    return DEFAULT_BUNDLED_BGM_PATH
 
 
 def resolve_beat_sec(beat_sec: float = DEFAULT_BEAT_SEC, bpm: float | None = None) -> float:
@@ -298,8 +306,9 @@ def synthesize_vibe_bgm_wav(
 
 def mix_narration_and_bgm(
     source_media: Path,
-    bgm_media: Path,
-    out_media: Path,
+    bgm_media: Path | None = None,
+    out_media: Path | None = None,
+    bgm_start_sec: float = 0.0,
     bgm_under_voice_db: float = -18.0,
     bgm_breather_lift_db: float = 5.5,
     fade_in_sec: float = 0.8,
@@ -312,15 +321,20 @@ def mix_narration_and_bgm(
 ) -> dict:
     """Mix voiceover (audio or MP4 video) with BGM using vocal-pocket EQ + dynamic sidechain ducking.
 
+    Defaults to the bundled project BGM (`assets/default_bgm.mp3`) when `bgm_media` is omitted,
+    automatically trimming `[bgm_start_sec, bgm_start_sec + video_duration]` with smooth fade-in/out.
     Carves an optional -6 dB vocal-clarity pocket around 1650 Hz in the BGM track so background
     synths/tracks never mask human speech diction, while sidechain compression ducks the BGM bed
     around `bgm_under_voice_db` (default ~ -18 dB) under active speech.
     """
+    if out_media is None:
+        raise ValueError("out_media is required")
     exe = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
     source_media = Path(source_media)
-    bgm_media = Path(bgm_media)
+    bgm_media = Path(bgm_media) if bgm_media is not None else get_default_bgm_path()
     out_media = Path(out_media)
     out_media.parent.mkdir(parents=True, exist_ok=True)
+    bgm_start = max(0.0, float(bgm_start_sec))
 
     if not source_media.exists():
         raise FileNotFoundError(f"source_media not found: {source_media}")
@@ -338,12 +352,13 @@ def mix_narration_and_bgm(
     fi = min(fade_in_sec, dur * 0.35)
     fo = min(fade_out_sec, dur * 0.35)
     fo_start = max(0.0, dur - fo)
+    trim_end = bgm_start + dur
     eq_clause = "equalizer=f=1650:t=q:w=1.0:g=-6.0," if vocal_pocket_eq else ""
 
     filter_complex = (
         f"[0:a]aformat=sample_rates={sample_rate}:channel_layouts=stereo,asplit=2[vo_main][vo_sc];"
         f"[1:a]aformat=sample_rates={sample_rate}:channel_layouts=stereo,"
-        f"aloop=loop=-1:size=2000000000,atrim=0:{dur:.4f},asetpts=PTS-STARTPTS,"
+        f"aloop=loop=-1:size=2000000000,atrim={bgm_start:.4f}:{trim_end:.4f},asetpts=PTS-STARTPTS,"
         f"{eq_clause}volume={idle_linear:.5f},"
         f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[bgm_bed];"
         f"[bgm_bed][vo_sc]sidechaincompress="
@@ -418,6 +433,8 @@ def mix_narration_and_bgm(
 
     return {
         "out_media": str(out_media),
+        "bgm_media": str(bgm_media),
+        "bgm_start_sec": round(bgm_start, 3),
         "duration_sec": round(dur, 3),
         "bgm_under_voice_db": bgm_under_voice_db,
         "bgm_idle_db": round(idle_db, 2),

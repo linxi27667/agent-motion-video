@@ -27,6 +27,7 @@ from playwright.sync_api import sync_playwright
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
+    get_default_bgm_path,
     mix_narration_and_bgm,
     snap_scene_timeline,
     synthesize_vibe_bgm_wav,
@@ -340,6 +341,7 @@ def render_project(
     out_mp4: Path,
     fps_override: int | None = None,
     no_bgm: bool = False,
+    bgm_start_sec: float | None = None,
     tts_mode: str = "edge",
     sync_mode: str | None = None,
     capture: str | None = None,
@@ -383,7 +385,7 @@ def render_project(
     effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
     effective_speed = float(speed if speed != 1.0 else render_cfg.get("speed", 1.0))
 
-    tts_cfg = manifest.get("tts", {})
+    tts_cfg = manifest.get("tts") or manifest.get("audio", {})
     voice = tts_cfg.get("voice", DEFAULT_VOICE)
     rate = tts_cfg.get("rate", DEFAULT_RATE)
     lead_in_sec = float(tts_cfg.get("lead_in_sec", 0.20))
@@ -391,6 +393,10 @@ def render_project(
 
     bgm_cfg = manifest.get("bgm", {})
     bgm_enabled = bool(bgm_cfg.get("enabled", True)) and not no_bgm
+    bgm_mode = str(bgm_cfg.get("mode", "bundled")).lower()
+    effective_bgm_start = float(
+        bgm_start_sec if bgm_start_sec is not None else bgm_cfg.get("start_sec", 0.0)
+    )
     beat_sec = float(bgm_cfg.get("beat_sec", DEFAULT_BEAT_SEC))
     offset_sec = float(bgm_cfg.get("offset_sec", DEFAULT_BEAT_OFFSET_SEC))
     under_voice_db = float(bgm_cfg.get("under_voice_db", -18.0))
@@ -520,12 +526,12 @@ def render_project(
             )
             total_dur = sum(p["stage_sec"] for p in stage_plans)
 
-        # Step 2: Procedural or custom BGM synthesis + 1650Hz vocal-pocket EQ + sidechain ducking
+        # Step 2: Bundled project BGM (default, auto-trimmed to video duration), custom file, or procedural synth
         if bgm_enabled:
             custom_bgm = bgm_cfg.get("file")
             if custom_bgm:
                 bgm_source = (project_dir / custom_bgm).resolve()
-            else:
+            elif bgm_mode == "procedural":
                 bgm_source = synthesize_vibe_bgm_wav(
                     out_wav=scratch / "procedural_vibe_bgm.wav",
                     duration_sec=total_dur + 1.5,
@@ -533,11 +539,14 @@ def render_project(
                     offset_sec=offset_sec,
                     sample_rate=sample_rate,
                 )
+            else:
+                bgm_source = get_default_bgm_path()
             master_audio_wav = scratch / "master_mixed.wav"
             mix_narration_and_bgm(
                 source_media=voice_master_wav,
                 bgm_media=bgm_source,
                 out_media=master_audio_wav,
+                bgm_start_sec=effective_bgm_start,
                 bgm_under_voice_db=under_voice_db,
                 bgm_breather_lift_db=breather_lift_db,
                 vocal_pocket_eq=vocal_pocket_eq,
@@ -545,6 +554,7 @@ def render_project(
                 ffmpeg_exe=ffmpeg_exe,
             )
         else:
+            bgm_source = None
             master_audio_wav = voice_master_wav
 
         # Step 3: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
@@ -696,6 +706,8 @@ def render_project(
             "workers": max_w,
             "speed": effective_speed,
             "bgm_enabled": bgm_enabled,
+            "bgm_source": str(bgm_source) if bgm_source else None,
+            "bgm_start_sec": round(effective_bgm_start, 3) if bgm_enabled else None,
             "tts_mode": tts_mode,
             "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 3),
             "render_wall_sec": round(time.time() - t_start, 2),

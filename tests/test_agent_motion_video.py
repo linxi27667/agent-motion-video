@@ -23,6 +23,7 @@ from agent_motion_video.beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
     build_beat_grid,
+    get_default_bgm_path,
     mix_narration_and_bgm,
     snap_duration_to_beat,
     snap_scene_timeline,
@@ -51,7 +52,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.5.1"
+    assert __version__ == "0.6.0"
     assert set(SUPPORTED_PALETTES) == {
         "obsidian",
         "paper",
@@ -226,6 +227,16 @@ def test_sidechain_ducking_mix_audio_and_mp4(tmp_path: Path) -> None:
     assert res_audio["vocal_pocket_eq"] is True
     assert res_audio["sample_rate"] == 48000
     assert abs(res_audio["duration_sec"] - 3.0) < 0.15
+
+    # Bundled default project BGM must exist and auto-trim cleanly to voice duration when bgm_media=None
+    default_bgm = get_default_bgm_path()
+    assert default_bgm.exists() and default_bgm.stat().st_size > 1_000_000
+    bundled_mixed = tmp_path / "bundled_trimmed.wav"
+    res_bundled = mix_narration_and_bgm(voice_wav, None, bundled_mixed, bgm_start_sec=17.0)
+    assert bundled_mixed.exists()
+    assert res_bundled["bgm_media"] == str(default_bgm)
+    assert res_bundled["bgm_start_sec"] == pytest.approx(17.0)
+    assert abs(res_bundled["duration_sec"] - 3.0) < 0.15
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     raw_mp4 = tmp_path / "in.mp4"
@@ -501,6 +512,95 @@ def test_cli_paper_palette_render_and_contact_sheet(
     audit_report = json.loads(capsys.readouterr().out)
     assert audit_report["passed"] is True
     assert audit_report["layout_audit"]["passed"] is True
+
+
+def test_v06_living_circuit_actors_and_agent_spec_contract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli_main(["spec", "--theme", "cinema", "--palette", "paper"]) == 0
+    spec_data = json.loads(capsys.readouterr().out)
+    assert spec_data["version"] == "0.6.0"
+    actor_sigs = "\n".join(spec_data["amvkit_v06_signatures"]["living_physics_and_circuit_actors"])
+    for actor_name in (
+        "drawCrystalClock",
+        "drawFilterStage",
+        "drawBalunStage",
+        "drawSpectrumBars",
+        "drawPinBus",
+        "drawPcbStackup",
+    ):
+        assert actor_name in actor_sigs
+
+    if detect_browser_executable() is None:
+        return
+
+    proj = tmp_path / "v06_rf_demo"
+    assert cli_main(["init", "--dir", str(proj), "--theme", "cinema", "--palette", "paper"]) == 0
+    _ = capsys.readouterr()
+
+    manifest = json.loads((proj / "manifest.json").read_text(encoding="utf-8"))
+    manifest["scenes"] = [
+        {
+            "key": "s1_rf_chain",
+            "title": "Living Circuit & RF Actors v0.6",
+            "clauses": [
+                {"tts": "Crystal clock oscillates.", "sub": "27.12MHz Crystal Clock"},
+                {"tts": "LC filter suppresses harmonics.", "sub": "14.34MHz LC Filter"},
+                {"tts": "Balun radiates 50 ohm RF.", "sub": "50 Ohm Balun & Stackup"},
+            ],
+        }
+    ]
+    (proj / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    html = (proj / "studio.html").read_text(encoding="utf-8")
+    custom_js = """
+    window.drawCustomScene = function(ctx, sc, t, ci, cp, K) {
+      K.setHudMetrics(K.rollingNumber(13.56, 27.12, t, { decimals: 2, suffix: " MHz" }), "50 Ω");
+      K.cueCamera(ctx, ci, cp, [
+        { focusX: 640, focusY: 430, zoom: 1.12, entranceZoom: 1.22 },
+        { focusX: 1240, focusY: 430, zoom: 1.14 },
+        { focusX: 960, focusY: 640, zoom: 1.04 }
+      ], () => {
+        if (ci === 0) {
+          K.drawCrystalClock(ctx, { id: "xtal", x: 540, y: 340, w: 680, h: 255, title: "Crystal", pulseT: t * 2 });
+          K.drawPinBus(ctx, { id: "spi", x: 1340, y: 340, w: 720, h: 255, title: "SPI Bus", pulseT: t * 2 });
+          K.drawPcbStackup(ctx, { id: "pcb", x: 960, y: 720, w: 1100, h: 265, title: "4-Layer Stackup", pulseT: t * 2 });
+        } else if (ci === 1) {
+          K.drawFilterStage(ctx, { id: "flt", x: 560, y: 360, w: 800, h: 265, mode: "lc_lowpass", title: "LC Filter", pulseT: t * 2 });
+          K.drawSpectrumBars(ctx, { id: "fft", x: 1380, y: 360, w: 640, h: 265, title: "Harmonics", filterProgress: cp, pulseT: t * 2 });
+          K.drawFilterStage(ctx, { id: "fb", x: 960, y: 725, w: 880, h: 255, mode: "ferrite_bead", title: "TVDD Bead", pulseT: t * 2 });
+        } else {
+          K.drawBalunStage(ctx, { id: "bal", x: 960, y: 520, w: 1240, h: 350, title: "50 Ohm Balun", showCard: true, pulseT: t * 2 });
+        }
+      });
+    };
+    </script>"""
+    (proj / "studio.html").write_text(html.replace("</script>", custom_js), encoding="utf-8")
+
+    ok = audit_html_layout_headless(
+        proj / "studio.html",
+        proj / "manifest.json",
+        check_motion=True,
+        min_motion_ratio=0.015,
+        min_camera_span=0.04,
+    )
+    assert ok["passed"] is True, ok
+    assert ok["scene_motion"][0]["camera_pan_px"] >= 100.0
+
+    # Frozen camera without zoom or focus movement must fail min_camera_span gate
+    frozen_cam_js = """
+    window.drawCustomScene = function(ctx, sc, t, ci, cp, K) {
+      K.beginFrame(ctx, { zoom: 1.0, camX: 960, camY: 539 });
+      K.drawCrystalClock(ctx, { id: "xtal", x: 960, y: 520, w: 680, h: 255, pulseT: t * 2 });
+    };
+    </script>"""
+    (proj / "studio.html").write_text(html.replace("</script>", frozen_cam_js), encoding="utf-8")
+    cam_bad = audit_html_layout_headless(
+        proj / "studio.html",
+        proj / "manifest.json",
+        check_motion=True,
+        min_camera_span=0.04,
+    )
+    assert cam_bad["passed"] is False
+    assert any(it["kind"] == "static_camera_choreography" for it in cam_bad["layout_issues"])
 
 
 def test_clean_room_zero_secret_and_employer_leak_hygiene() -> None:

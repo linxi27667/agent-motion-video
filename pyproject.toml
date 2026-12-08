@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-motion-video"
-version = "0.5.1"
-description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge motion-graphics & Vibe-Knowledge cinema engine (--theme vibe|cinema|split, 16:9 & 9:16, 8 palettes, epicycles/reticle/theater-spotlight/constellation-net/kinetic-typography, atomic 48kHz TTS sync, and motion-energy QA)."
+version = "0.6.0"
+description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge motion-graphics & camera-driven technical explainer engine (cueCamera multi-stop panning, living RF/circuit/PCB/physics actors, 8 palettes, 16:9 & 9:16, atomic 48kHz TTS sync, amv spec LLM contract, and layout/motion/camera QA)."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

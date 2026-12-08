@@ -13,8 +13,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .beat_bgm import DEFAULT_BEAT_OFFSET_SEC, DEFAULT_BEAT_SEC
-from .narration import DEFAULT_RATE, DEFAULT_VOICE, VIRAL_SHORT_RATE
+from .beat_bgm import (
+    DEFAULT_BEAT_OFFSET_SEC,
+    DEFAULT_BEAT_SEC,
+    DEFAULT_BREATHER_LIFT_DB,
+    DEFAULT_UNDER_VOICE_DB,
+)
+from .narration import DEFAULT_RATE, DEFAULT_VOICE
 from .vibe_template import VIBE_CINEMA_HTML_TEMPLATE
 
 SUPPORTED_PALETTES = (
@@ -3462,10 +3467,11 @@ def build_default_manifest(
             "supersample": 1.5 if is_fullstage else 1.0,
             "crf": 15 if is_fullstage else 18,
             "workers": 1,
+            "speed": 1.05,
         },
         "tts": {
             "voice": DEFAULT_VOICE,
-            "rate": "+4%" if theme == "vibe" else (VIRAL_SHORT_RATE if is_fullstage else DEFAULT_RATE),
+            "rate": DEFAULT_RATE,
             "lead_in_sec": 0.20,
             "tail_pad_sec": 0.48,
         },
@@ -3475,8 +3481,8 @@ def build_default_manifest(
             "start_sec": 0.0,
             "beat_sec": DEFAULT_BEAT_SEC,
             "offset_sec": DEFAULT_BEAT_OFFSET_SEC,
-            "under_voice_db": -18.0,
-            "breather_lift_db": 5.5,
+            "under_voice_db": DEFAULT_UNDER_VOICE_DB,
+            "breather_lift_db": DEFAULT_BREATHER_LIFT_DB,
             "vocal_pocket_eq": True,
         },
         "scenes": [

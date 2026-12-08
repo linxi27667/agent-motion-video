@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 
 from .agent_spec import build_agent_authoring_spec
 from .audit import (

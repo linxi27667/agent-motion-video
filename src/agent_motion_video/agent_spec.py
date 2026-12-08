@@ -36,7 +36,7 @@ def build_agent_authoring_spec(
 
     return {
         "engine": "agent-motion-video",
-        "version": "0.7.0",
+        "version": "0.7.1",
         "topic": topic or None,
         "recommended_theme": direction["recommended_theme"] if topic else theme,
         "recommended_palette": resolved_palette,
@@ -55,8 +55,9 @@ def build_agent_authoring_spec(
             "Act 3 `daylight` or `nordic` synthesis). Omitted scenes revert deterministically to top-level `manifest.palette`."
         ),
         "bundled_signature_bgm": (
-            "Every project defaults to `bgm.mode = 'bundled'`, automatically loading `assets/default_bgm.mp3` "
-            "and trimming `[start_sec, start_sec + video_duration]` with smooth fade-in/out, -6dB@1650Hz vocal pocket, and -18dB ducking."
+            "Every project defaults to `render.speed = 1.05` (applied to video+voice first) and `bgm.mode = 'bundled'`, "
+            "automatically mixing 1.00x original-tempo `assets/default_bgm.mp3` trimmed to exact post-speed duration at "
+            "calibrated `-12.5 dB` under-voice (`~ -21.8 dBFS` speech-gap bed matching `画板过程完美素材`, `-4.5 dB @ 1650Hz` vocal pocket)."
         ),
         "safe_zone_1080p_cinema": {
             "canvas_width": 1920,

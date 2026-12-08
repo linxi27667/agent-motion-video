@@ -27,6 +27,8 @@ from playwright.sync_api import sync_playwright
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
+    DEFAULT_BREATHER_LIFT_DB,
+    DEFAULT_UNDER_VOICE_DB,
     get_default_bgm_path,
     mix_narration_and_bgm,
     snap_scene_timeline,
@@ -347,7 +349,7 @@ def render_project(
     capture: str | None = None,
     supersample: float | None = None,
     workers: int | None = None,
-    speed: float = 1.0,
+    speed: float | None = None,
     jpeg_quality: int = 94,
     voice_only_out: Path | None = None,
     work_dir: Path | None = None,
@@ -383,7 +385,7 @@ def render_project(
 
     crf = int(render_cfg.get("crf", 15 if effective_capture == "png" else 18))
     effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
-    effective_speed = float(speed if speed != 1.0 else render_cfg.get("speed", 1.0))
+    effective_speed = float(speed if speed is not None else render_cfg.get("speed", 1.05))
 
     tts_cfg = manifest.get("tts") or manifest.get("audio", {})
     voice = tts_cfg.get("voice", DEFAULT_VOICE)
@@ -399,8 +401,8 @@ def render_project(
     )
     beat_sec = float(bgm_cfg.get("beat_sec", DEFAULT_BEAT_SEC))
     offset_sec = float(bgm_cfg.get("offset_sec", DEFAULT_BEAT_OFFSET_SEC))
-    under_voice_db = float(bgm_cfg.get("under_voice_db", -18.0))
-    breather_lift_db = float(bgm_cfg.get("breather_lift_db", 5.5))
+    under_voice_db = float(bgm_cfg.get("under_voice_db", DEFAULT_UNDER_VOICE_DB))
+    breather_lift_db = float(bgm_cfg.get("breather_lift_db", DEFAULT_BREATHER_LIFT_DB))
     vocal_pocket_eq = bool(bgm_cfg.get("vocal_pocket_eq", True))
 
     raw_scenes = manifest.get("scenes", [])
@@ -526,38 +528,7 @@ def render_project(
             )
             total_dur = sum(p["stage_sec"] for p in stage_plans)
 
-        # Step 2: Bundled project BGM (default, auto-trimmed to video duration), custom file, or procedural synth
-        if bgm_enabled:
-            custom_bgm = bgm_cfg.get("file")
-            if custom_bgm:
-                bgm_source = (project_dir / custom_bgm).resolve()
-            elif bgm_mode == "procedural":
-                bgm_source = synthesize_vibe_bgm_wav(
-                    out_wav=scratch / "procedural_vibe_bgm.wav",
-                    duration_sec=total_dur + 1.5,
-                    beat_sec=beat_sec,
-                    offset_sec=offset_sec,
-                    sample_rate=sample_rate,
-                )
-            else:
-                bgm_source = get_default_bgm_path()
-            master_audio_wav = scratch / "master_mixed.wav"
-            mix_narration_and_bgm(
-                source_media=voice_master_wav,
-                bgm_media=bgm_source,
-                out_media=master_audio_wav,
-                bgm_start_sec=effective_bgm_start,
-                bgm_under_voice_db=under_voice_db,
-                bgm_breather_lift_db=breather_lift_db,
-                vocal_pocket_eq=vocal_pocket_eq,
-                sample_rate=sample_rate,
-                ffmpeg_exe=ffmpeg_exe,
-            )
-        else:
-            bgm_source = None
-            master_audio_wav = voice_master_wav
-
-        # Step 3: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
+        # Step 2: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
         browser_exe = detect_browser_executable()
         total_frames = sum(p["n_frames"] for p in stage_plans)
         chunk_dir = scratch / "video_chunks"
@@ -597,7 +568,9 @@ def render_project(
             encoding="utf-8",
         )
 
-        mux_target = scratch / "pre_speed_mux.mp4" if abs(effective_speed - 1.0) > 1e-3 else out_mp4
+        # Step 3: Mux clean voice-only video first, then apply playback speed (default 1.05x) BEFORE
+        # mixing 1.00x original-tempo BGM so music pitch/tempo is never distorted by speech speedup!
+        raw_vo_mp4 = scratch / "raw_voice_mux.mp4"
         subprocess.run(
             [
                 ffmpeg_exe,
@@ -609,7 +582,7 @@ def render_project(
                 "-i",
                 str(concat_txt),
                 "-i",
-                str(master_audio_wav),
+                str(voice_master_wav),
                 "-map",
                 "0:v:0",
                 "-map",
@@ -625,7 +598,7 @@ def render_project(
                 "-shortest",
                 "-movflags",
                 "+faststart",
-                str(mux_target),
+                str(raw_vo_mp4),
             ],
             check=True,
             stdout=subprocess.DEVNULL,
@@ -633,65 +606,55 @@ def render_project(
         )
 
         if abs(effective_speed - 1.0) > 1e-3:
+            paced_vo_mp4 = scratch / "paced_voice_mux.mp4"
             _apply_playback_speed(
-                in_mp4=mux_target,
-                out_mp4=out_mp4,
+                in_mp4=raw_vo_mp4,
+                out_mp4=paced_vo_mp4,
                 speed=effective_speed,
                 fps=fps,
                 crf=crf,
                 sample_rate=sample_rate,
                 ffmpeg_exe=ffmpeg_exe,
             )
+        else:
+            paced_vo_mp4 = raw_vo_mp4
 
         if voice_only_out is not None:
             vo_target = Path(voice_only_out).resolve()
             vo_target.parent.mkdir(parents=True, exist_ok=True)
-            vo_mux = scratch / "pre_speed_vo.mp4" if abs(effective_speed - 1.0) > 1e-3 else vo_target
-            subprocess.run(
-                [
-                    ffmpeg_exe,
-                    "-y",
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    str(concat_txt),
-                    "-i",
-                    str(voice_master_wav),
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "1:a:0",
-                    "-c:v",
-                    "copy",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "320k",
-                    "-ar",
-                    str(sample_rate),
-                    "-shortest",
-                    "-movflags",
-                    "+faststart",
-                    str(vo_mux),
-                ],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if abs(effective_speed - 1.0) > 1e-3:
-                _apply_playback_speed(
-                    in_mp4=vo_mux,
-                    out_mp4=vo_target,
-                    speed=effective_speed,
-                    fps=fps,
-                    crf=crf,
-                    sample_rate=sample_rate,
-                    ffmpeg_exe=ffmpeg_exe,
-                )
+            shutil.copy2(paced_vo_mp4, vo_target)
 
         final_dur = round(total_dur / effective_speed, 2)
+
+        # Step 4: Mix 1.00x original-tempo bundled/custom BGM trimmed to exact post-speed duration
+        if bgm_enabled:
+            custom_bgm = bgm_cfg.get("file")
+            if custom_bgm:
+                bgm_source = (project_dir / custom_bgm).resolve()
+            elif bgm_mode == "procedural":
+                bgm_source = synthesize_vibe_bgm_wav(
+                    out_wav=scratch / "procedural_vibe_bgm.wav",
+                    duration_sec=final_dur + 1.5,
+                    beat_sec=beat_sec,
+                    offset_sec=offset_sec,
+                    sample_rate=sample_rate,
+                )
+            else:
+                bgm_source = get_default_bgm_path()
+            mix_narration_and_bgm(
+                source_media=paced_vo_mp4,
+                bgm_media=bgm_source,
+                out_media=out_mp4,
+                bgm_start_sec=effective_bgm_start,
+                bgm_under_voice_db=under_voice_db,
+                bgm_breather_lift_db=breather_lift_db,
+                vocal_pocket_eq=vocal_pocket_eq,
+                sample_rate=sample_rate,
+                ffmpeg_exe=ffmpeg_exe,
+            )
+        else:
+            bgm_source = None
+            shutil.copy2(paced_vo_mp4, out_mp4)
         return {
             "out_mp4": str(out_mp4),
             "voice_only_out": str(voice_only_out) if voice_only_out else None,

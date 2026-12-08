@@ -10,13 +10,13 @@
 
 ---
 
-## 核心特性（v0.7.0 · Agent 自主编剧导演引擎 + 10 套场景色板自适应换色 + 活体物理演员库 + 内置招牌配乐）
+## 核心特性（v0.7.1 · Agent 自主编剧导演 + 10 套场景色板自适应换色 + 完美素材级 `1.05x` 语速与 BGM 响度标定）
 
 0. **Agent 自主剧本与场景视觉导演（`amv director-brief` + `--palette auto` + 跨幕换色，绝不绑死单一暖白）**
    - **10 套专业场景调色板 + 单片跨幕情绪换色（`scenes[i].palette`）**：扩充至 `obsidian`（黑曜石实板终端）、`blueprint`（深海射频协议蓝图）、`studio_teal`（示波器深青实验室）、`nordic`（北欧哑光石墨灰 AI/内核）、`daylight`（极昼清爽产品发布）、`paper`（暖白数学讲义）、`theater`（45° 暖聚光人文剧场）、`cosmos`（深空傅里叶流光）、`reticle`（精密刻度悬念开场）、`warmnet`（暗褐发光星网）；`amv init --palette auto --title "<选题>"` 自动按选题定调，亦支持在同一视频各幕之间无缝切换色板（多进程并行渲染 100% 确定性还原）。
    - **6 大剧本叙事母型 + 自定义 Canvas 自由创作**：内置反常识悬念揭秘、全景鸟瞰+微距拆解、一粒信号奇幻漂流、新旧世代架构对决、硬核排障侦探、第一性原理生长 6 套剧本骨架；鼓励 Agent 将 `AMVKit` 图元与手写 HTML5 2D Canvas 专属程序化动画自由混搭。
 1. **多站点电影运镜（`cueCamera`）+ 6 大活体硬件/射频/信号物理演员 + 内置招牌配乐自动按片长裁剪**
-   - **兼顾系统全局架构与局部微观动画**：随每句口播（`cueIndex`）由 `K.cueCamera` 自动推拉摇移跟焦并平滑跨幕过渡；内置 6 分钟招牌配乐 `assets/default_bgm.mp3`，所有视频默认自动按精确时长裁剪淡出并叠加 `1.65kHz -6dB` 人声凹槽侧链闪避。
+   - **兼顾系统全局架构与局部微观动画**：随每句口播（`cueIndex`）由 `K.cueCamera` 自动推拉摇移跟焦并平滑跨幕过渡；默认先将画面+人声按 **`1.05x` 黄金紧凑语速**锁定变速，再以 **`1.00x` 原速**混入内置 6 分钟招牌配乐 `assets/default_bgm.mp3`（按成片精确时长自动裁剪淡出，响度实测标定至气口 `-21.8 dBFS`、人声下 `-12.5 dB` + `1.65kHz -4.5dB` 人声凹槽柔和闪避，音乐饱满清晰不抢词）。
    - **活体硬件与信号物理演员**：`drawCrystalClock`、`drawFilterStage`（`lc_lowpass` / `ferrite_bead` / `rc_delay`）、`drawBalunStage`、`drawSpectrumBars`、`drawPinBus`、`drawPcbStackup`、`drawPhysicalMorph`、`drawTransformer`、`drawOptocoupler`、`drawWaveScope`。
    - **内置 `amv spec --topic "..."` 零幻觉编导契约 + `--min-camera-span` 运镜跨度门禁**：一键导出自主导演简报与机器校验签名，无头审计自动量化 `camera_zoom_span` 与 `camera_pan_px`，彻底杜绝静态死机位。
 1. **`--theme vibe` 无框沉浸「Vibe 知识电影」模式 + `16:9 / 9:16` 双画幅原生支持**

@@ -18,6 +18,7 @@ from .audit import (
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
+    DEFAULT_UNDER_VOICE_DB,
     build_beat_grid,
     mix_narration_and_bgm,
     synthesize_vibe_bgm_wav,
@@ -110,7 +111,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Start offset in seconds inside the BGM track before trimming to video duration (default 0.0).",
     )
     p_mix.add_argument(
-        "--under-voice-db", default=-18.0, type=float, help="Target BGM level under active speech."
+        "--under-voice-db",
+        default=DEFAULT_UNDER_VOICE_DB,
+        type=float,
+        help=f"Target BGM level under active speech (default {DEFAULT_UNDER_VOICE_DB} dB, calibrated to Perfect Reference).",
     )
     p_mix.add_argument(
         "--no-vocal-pocket",
@@ -169,9 +173,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_render.add_argument(
         "--speed",
-        default=1.0,
+        default=None,
         type=float,
-        help="Optional post-mux A/V locked playback speed multiplier (e.g. 1.05).",
+        help="A/V locked playback speed applied to video+voice before 1.0x BGM mix (defaults to manifest render.speed = 1.05).",
     )
     p_render.add_argument(
         "--voice-only-out", default=None, type=Path, help="Optional voice-only MP4 stem output."

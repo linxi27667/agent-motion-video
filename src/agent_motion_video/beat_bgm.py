@@ -18,6 +18,8 @@ from .narration import probe_media_duration
 DEFAULT_BEAT_SEC = 1.0628
 DEFAULT_BAR_BEATS = 4
 DEFAULT_BEAT_OFFSET_SEC = 0.092
+DEFAULT_UNDER_VOICE_DB = -12.5
+DEFAULT_BREATHER_LIFT_DB = 3.0
 DEFAULT_BUNDLED_BGM_PATH = Path(__file__).resolve().parent / "assets" / "default_bgm.mp3"
 
 
@@ -309,9 +311,9 @@ def mix_narration_and_bgm(
     bgm_media: Path | None = None,
     out_media: Path | None = None,
     bgm_start_sec: float = 0.0,
-    bgm_under_voice_db: float = -18.0,
-    bgm_breather_lift_db: float = 5.5,
-    fade_in_sec: float = 0.8,
+    bgm_under_voice_db: float = DEFAULT_UNDER_VOICE_DB,
+    bgm_breather_lift_db: float = DEFAULT_BREATHER_LIFT_DB,
+    fade_in_sec: float = 0.6,
     fade_out_sec: float = 1.8,
     vocal_pocket_eq: bool = True,
     sample_rate: int = 48000,
@@ -319,13 +321,10 @@ def mix_narration_and_bgm(
     voice_only_out: Path | None = None,
     ffmpeg_exe: str | None = None,
 ) -> dict:
-    """Mix voiceover (audio or MP4 video) with BGM using vocal-pocket EQ + dynamic sidechain ducking.
+    """Mix voiceover (audio or MP4 video) with BGM using vocal-pocket EQ + musical sidechain ducking.
 
-    Defaults to the bundled project BGM (`assets/default_bgm.mp3`) when `bgm_media` is omitted,
-    automatically trimming `[bgm_start_sec, bgm_start_sec + video_duration]` with smooth fade-in/out.
-    Carves an optional -6 dB vocal-clarity pocket around 1650 Hz in the BGM track so background
-    synths/tracks never mask human speech diction, while sidechain compression ducks the BGM bed
-    around `bgm_under_voice_db` (default ~ -18 dB) under active speech.
+    Acoustically calibrated to match the golden `画板过程完美素材` benchmark (~ -21.8 dBFS BGM bed in
+    speech gaps, gentle ~3.5 dB sidechain duck under active speech, -4.5 dB @ 1650 Hz vocal pocket).
     """
     if out_media is None:
         raise ValueError("out_media is required")
@@ -353,7 +352,7 @@ def mix_narration_and_bgm(
     fo = min(fade_out_sec, dur * 0.35)
     fo_start = max(0.0, dur - fo)
     trim_end = bgm_start + dur
-    eq_clause = "equalizer=f=1650:t=q:w=1.0:g=-6.0," if vocal_pocket_eq else ""
+    eq_clause = "equalizer=f=1650:t=q:w=1.0:g=-4.5," if vocal_pocket_eq else ""
 
     filter_complex = (
         f"[0:a]aformat=sample_rates={sample_rate}:channel_layouts=stereo,asplit=2[vo_main][vo_sc];"
@@ -362,9 +361,9 @@ def mix_narration_and_bgm(
         f"{eq_clause}volume={idle_linear:.5f},"
         f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[bgm_bed];"
         f"[bgm_bed][vo_sc]sidechaincompress="
-        f"threshold=0.018:ratio=5.5:attack=25:release=500:level_sc=1.1[bgm_ducked];"
+        f"threshold=0.055:ratio=2.4:attack=25:release=200:level_sc=0.85[bgm_ducked];"
         f"[vo_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-        f"alimiter=limit=0.94:level=false[aout]"
+        f"alimiter=limit=0.95:level=false[aout]"
     )
 
     suffix = out_media.suffix.lower()

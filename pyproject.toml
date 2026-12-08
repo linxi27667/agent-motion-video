@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-motion-video"
-version = "0.4.1"
+version = "0.4.2"
 description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge motion-graphics & explainer video engine with VirtualCamera choreography, 2nd-order spring physics, physical/circuit AMVKit actors, 4 semantic palettes, atomic 48kHz TTS sync, and motion-energy & overlap QA."
 readme = "README.md"
 license = { text = "MIT" }

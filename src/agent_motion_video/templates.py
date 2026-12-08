@@ -85,7 +85,7 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
   .vignette-top {
     position: absolute;
     top: 0; left: 0; right: 0;
-    height: 175px;
+    height: 192px;
     background: var(--vignette-top);
     pointer-events: none;
     z-index: 3;
@@ -360,8 +360,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       lineNeutral: "#475569",
       progTrack: "rgba(255, 255, 255, 0.14)",
       progFill: "#FBBF24",
-      vignetteTop: "linear-gradient(180deg, rgba(6,8,11,0.92) 0%, rgba(6,8,11,0.56) 58%, rgba(6,8,11,0) 100%)",
-      vignetteBottom: "linear-gradient(0deg, rgba(6,8,11,0.94) 0%, rgba(6,8,11,0.64) 60%, rgba(6,8,11,0) 100%)",
+      vignetteTop: "linear-gradient(180deg, rgba(8,10,13,0.97) 0%, rgba(8,10,13,0.93) 68%, rgba(8,10,13,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(8,10,13,0.96) 0%, rgba(8,10,13,0.72) 58%, rgba(8,10,13,0) 100%)",
       headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.78)",
       subFill: "#FFFFFF",
       subStroke: "rgba(6, 8, 12, 0.96)",
@@ -402,8 +402,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       lineNeutral: "#94A3B8",
       progTrack: "rgba(17, 24, 39, 0.14)",
       progFill: "#1677FF",
-      vignetteTop: "linear-gradient(180deg, rgba(250,248,245,0.95) 0%, rgba(250,248,245,0.68) 60%, rgba(250,248,245,0) 100%)",
-      vignetteBottom: "linear-gradient(0deg, rgba(244,241,234,0.96) 0%, rgba(244,241,234,0.72) 60%, rgba(244,241,234,0) 100%)",
+      vignetteTop: "linear-gradient(180deg, rgba(250,248,245,0.98) 0%, rgba(250,248,245,0.94) 68%, rgba(250,248,245,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(244,241,234,0.97) 0%, rgba(244,241,234,0.76) 58%, rgba(244,241,234,0) 100%)",
       headlineShadow: "0 2px 8px rgba(255, 255, 255, 0.85)",
       subFill: "#111827",
       subStroke: "rgba(255, 255, 255, 0.98)",
@@ -444,8 +444,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       lineNeutral: "#94A3B8",
       progTrack: "rgba(15, 23, 42, 0.14)",
       progFill: "#1677FF",
-      vignetteTop: "linear-gradient(180deg, rgba(243,246,250,0.95) 0%, rgba(243,246,250,0.68) 60%, rgba(243,246,250,0) 100%)",
-      vignetteBottom: "linear-gradient(0deg, rgba(232,238,246,0.96) 0%, rgba(232,238,246,0.72) 60%, rgba(232,238,246,0) 100%)",
+      vignetteTop: "linear-gradient(180deg, rgba(243,246,250,0.98) 0%, rgba(243,246,250,0.94) 68%, rgba(243,246,250,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(232,238,246,0.97) 0%, rgba(232,238,246,0.76) 58%, rgba(232,238,246,0) 100%)",
       headlineShadow: "0 2px 8px rgba(255, 255, 255, 0.85)",
       subFill: "#111827",
       subStroke: "rgba(255, 255, 255, 0.98)",
@@ -486,8 +486,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       lineNeutral: "#3B6998",
       progTrack: "rgba(125, 211, 252, 0.18)",
       progFill: "#38BDF8",
-      vignetteTop: "linear-gradient(180deg, rgba(7,17,30,0.92) 0%, rgba(7,17,30,0.56) 58%, rgba(7,17,30,0) 100%)",
-      vignetteBottom: "linear-gradient(0deg, rgba(7,17,30,0.94) 0%, rgba(7,17,30,0.64) 60%, rgba(7,17,30,0) 100%)",
+      vignetteTop: "linear-gradient(180deg, rgba(7,17,30,0.97) 0%, rgba(7,17,30,0.93) 68%, rgba(7,17,30,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(7,17,30,0.96) 0%, rgba(7,17,30,0.72) 58%, rgba(7,17,30,0) 100%)",
       headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.78)",
       subFill: "#FFFFFF",
       subStroke: "rgba(5, 11, 20, 0.96)",
@@ -900,16 +900,20 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
 
       ctx.save();
+      // Subtle outer laser stroke halo (zero muddy interior tint!)
       ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.22 + 0.08 * Math.sin(pulseT * Math.PI * 4);
+      ctx.lineWidth = (cfg.width || 3.2) * 2.4;
+      this.roundRectPath(ctx, rx, ry, rw, rh, cfg.radius || 16);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1.0;
       ctx.lineWidth = cfg.width || 3.2;
-      ctx.setLineDash([perim * 0.28, perim * 0.22]);
-      ctx.lineDashOffset = -pulseT * perim * 1.2;
+      ctx.setLineDash([perim * 0.30, perim * 0.20]);
+      ctx.lineDashOffset = -pulseT * perim * 1.1;
       this.roundRectPath(ctx, rx, ry, rw, rh, cfg.radius || 16);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.globalAlpha = 0.12 + 0.08 * Math.sin(pulseT * Math.PI * 4);
-      ctx.fillStyle = col;
-      ctx.fill();
       ctx.restore();
     },
 
@@ -1306,14 +1310,21 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.beginPath();
       ctx.arc(emitterX, midY, 28, 0, Math.PI * 2);
       ctx.stroke();
-      // Diode triangle inside emitter
+      // Diode triangle + cathode bar inside emitter, pointing toward the optical barrier
+      const emitSign = dirLeft ? -1 : 1;
       ctx.fillStyle = pal.accentGreen;
       ctx.beginPath();
-      ctx.moveTo(emitterX - 10, midY - 12);
-      ctx.lineTo(emitterX - 10, midY + 12);
-      ctx.lineTo(emitterX + 12, midY);
+      ctx.moveTo(emitterX - emitSign * 10, midY - 11);
+      ctx.lineTo(emitterX - emitSign * 10, midY + 11);
+      ctx.lineTo(emitterX + emitSign * 11, midY);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = pal.accentGreen;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(emitterX + emitSign * 12, midY - 11);
+      ctx.lineTo(emitterX + emitSign * 12, midY + 11);
+      ctx.stroke();
 
       // Receiver Phototransistor node
       ctx.strokeStyle = pal.accentGold;

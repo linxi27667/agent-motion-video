@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-motion-video"
+version = "0.1.0"
+description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge product demo video engine with broadcast TTS pacing and Vibe-Coding beat-synced BGM ducking."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Jeason Liu", email = "211425393+linxi27667@users.noreply.github.com" },
+]
+keywords = [
+  "video-generation",
+  "motion-graphics",
+  "html5-canvas",
+  "playwright",
+  "edge-tts",
+  "ffmpeg",
+  "vibe-coding",
+  "product-demo",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Multimedia :: Sound/Audio :: Mixers",
+]
+dependencies = [
+  "edge-tts>=6.1.12",
+  "imageio-ffmpeg>=0.5.1",
+  "playwright>=1.48.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.8.0",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.8.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/linxi27667/agent-motion-video"
+Repository = "https://github.com/linxi27667/agent-motion-video"
+Issues = "https://github.com/linxi27667/agent-motion-video/issues"
+
+[project.scripts]
+agent-motion-video = "agent_motion_video.cli:main"
+amv = "agent_motion_video.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_motion_video"]
+
+[tool.ruff]
+line-length = 108
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

@@ -10,23 +10,21 @@
 
 ---
 
-## 核心特性（v0.3.0）
+## 核心特性（v0.4.0）
 
-1. **四大语义主题调色板（`--palette`，背景随题材自由定制，不绑死纯黑）**
+1. **融合 `Motion Canvas` + `Remotion` + `Manim` 的真动态图形内核（`AMVKit v0.4.0`）**
+   - **虚拟摄像机自动跟焦与聚光灯（`cueCamera` + `drawSpotlight`）**：按台词 `cueIndex` 声明镜头推拉摇移轨迹（`focusX, focusY, zoom, spotlightR`），带平滑视差网格、呼吸运镜与焦点景深暗化，彻底消灭“死机位放 PPT 感”。
+   - **真二阶阻尼弹簧物理与响应式信号（`spring` / `stagger` / `cueValue` / `rollingNumber`）**：内置解析解二阶微分弹簧（`bouncy / snappy / gentle`）、错峰入场与实时跳表计数器（同步刷新右上角 `40px` 巨幅指标）。
+   - **具象物理与工程动态演员库（`AMVActors`）**：内置 `drawPhysicalMorph`（2.5D 等轴测三维铁芯/体积坍缩对比）、`drawTransformer`（螺旋绕组 + 安规隔离沟 + 扩散交变磁通波纹）、`drawOptocoupler`（红外 LED 发射飞行光子束触发光敏管）、`drawChipActor`（引脚脉冲功率/MCU 芯片）、`drawWaveScope`（动态相位/脉宽调制实时示波器）、`drawEvolvingPath`（一笔一划路径生长 + 沿线电荷粒子群）与 `drawCircumscribe`（流光绕框强调）。
+2. **四大语义主题调色板（`--palette`，背景随题材自由定制，不绑死纯黑）**
    - `paper`（暖米白纸感 `#FAF8F5`：3b1b / 现代通识科普、物理数学、商业逻辑首选，顶栏深炭黑 + `9.5px` 纯白光晕外描边悬浮字幕）
    - `daylight`（清爽科技浅灰蓝 `#F3F6FA`：AI 算法、软件架构、机制对比科普）
    - `blueprint`（深海工程蓝图 `#0B192C`：通信协议、机械结构、网络工程科普）
    - `obsidian`（黑曜石暗底 `#080A0D`：芯片、PCB、代码终端与硬核硬件路演）
-   - 同时支持在 `manifest.json` 中传入 `palette_overrides` 自定义任意品牌色令牌。
-2. **`window.AMVKit` 高阶科普图元标准库 + `SafeZone` 框体防撞门禁**
-   - 内置零依赖高阶图元：平滑推拉镜头 `withCamera`、圆角信息卡片 `drawCard`、带流光粒子的矢量箭头 `drawFlowArrow`、自动钳位脉冲引线标注 `drawCallout`、动态波形示波器 `drawSignalPlot`、对比条形图 `drawCompareBars` 与描边文字 `drawCrispText`。
-   - 所有图元自动注册屏幕包围盒；执行 `amv audit --html studio.html --check-layout` 即可无头遍历所有章节与台词帧，**自动拦截 JS 报错、框体互相重叠（`>16%`）以及闯入顶栏/底部字幕禁区（`y < 130` 或 `y > 952`）**。
-3. **无黑底方框外描边悬浮大字幕 + `cueIndex` 台词句号驱动动画**
-   - 移除笨重且遮挡画面的黑色半透明字幕底框，采用 Chromium 原生后置外描边（`paint-order: stroke fill`），笔画饱满不缩水。
-   - 逐帧传入 `(sceneKey, tLocal, subHtml, globalProgress, cueElapsedSec, cueIndex, cueProgress)`——大模型只需按 `if (cueIndex === 0 / 1 / 2)` 编写各步图解，**每一句口播开口瞬间，画面动画自动同步卡点**。
-4. **原子级 `48kHz` 零漂移对齐、中英去断续与 `1.65kHz` 人声凹槽精混**
-   - 每条 `clauses` 独立合成并量化至整数视频帧（`0.000s` 漂移），自动把 `edge-tts` 在汉字切大写英文（如 `很多|AI`）硬塞的 `280ms` 死区平滑收紧至 `40ms` 自然连读。
-   - 配乐轨自动挖出 `1650Hz -6dB` 人声齿音凹槽 + 动态侧链闪避（`-18dB`），并新增 `amv contact-sheet` 一键秒出 `4×4` 全片关键帧拼图。
+3. **`SafeZone` 零重叠防撞门禁 + `--check-motion` 帧间动态能量门禁**
+   - 执行 `amv audit --html studio.html --manifest manifest.json --check-layout --check-motion` 即可无头遍历所有章节与台词帧，**同时拦截 JS 报错、框体互相重叠（`>16%`）、闯入顶栏/底部字幕禁区，以及像素活跃度过低的静态 PPT 画面（`low_motion_static_slide`）**。
+4. **无黑底外描边悬浮字幕、原子级 `48kHz` 零漂移对齐与 `1.65kHz` 人声凹槽精混**
+   - 移除黑色半透明字幕底框，采用 `paint-order: stroke fill` 后置外描边；自动把 `edge-tts` 中英切换硬塞的 `280ms` 死区平滑收紧至 `40ms` 自然连读；配乐轨自动挖 `1650Hz -6dB` 人声凹槽 + 侧链闪避，支持 `amv contact-sheet` 一键直出关键帧拼图。
 
 ---
 

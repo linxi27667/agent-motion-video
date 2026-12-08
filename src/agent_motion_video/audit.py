@@ -100,11 +100,33 @@ def audit_html_anti_slop(html_path: Path) -> dict:
     }
 
 
+_CANVAS_SAFEZONE_LUMA_JS = """() => {
+  const cv = document.getElementById("hero-canvas");
+  if (!cv) return null;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return null;
+  const out = [];
+  const x0 = 96, w = 1728, y0 = 154, h = 770;
+  for (let gy = 0; gy < 48; gy++) {
+    const py = Math.min(cv.height - 1, Math.round(y0 + (gy + 0.5) * (h / 48)));
+    const row = ctx.getImageData(x0, py, Math.min(w, cv.width - x0), 1).data;
+    const rowPx = row.length >> 2;
+    for (let gx = 0; gx < 96; gx++) {
+      const idx = Math.min(rowPx - 1, Math.floor((gx + 0.5) * (rowPx / 96))) * 4;
+      out.push(Math.round(0.2126 * row[idx] + 0.7152 * row[idx + 1] + 0.0722 * row[idx + 2]));
+    }
+  }
+  return out;
+}"""
+
+
 def audit_html_layout_headless(
     html_path: Path,
     manifest_path: Path | None = None,
+    check_motion: bool = False,
+    min_motion_ratio: float = 0.015,
 ) -> dict:
-    """Run headless browser across scenes/cues to catch JS runtime errors, AMVKit overlaps, and safe-zone breaches."""
+    """Run headless browser across scenes/cues to catch JS errors, AMVKit overlaps, safe-zone breaches, and static PPT slides."""
     from .renderer import detect_browser_executable
 
     html_path = Path(html_path).resolve()
@@ -116,6 +138,7 @@ def audit_html_layout_headless(
             "passed": True,
             "js_errors": [],
             "layout_issues": [],
+            "scene_motion": [],
         }
 
     manifest: dict = {}
@@ -134,6 +157,7 @@ def audit_html_layout_headless(
 
     js_errors: list[str] = []
     layout_issues: list[dict] = []
+    scene_motion: list[dict] = []
     checked_frames = 0
 
     with sync_playwright() as pw_ctx:
@@ -152,8 +176,13 @@ def audit_html_layout_headless(
             sk = sc.get("key", f"scene_{s_i}")
             clauses = sc.get("clauses") or sc.get("subtitles") or ["Sample"]
             n_cues = max(1, len(clauses))
+            zooms_seen: list[float] = []
+            best_active_ratio = 0.0
+            best_mean_delta = 0.0
+
             for c_i in range(n_cues):
-                for cp in (0.25, 0.85):
+                cue_grids: list[list[int]] = []
+                for cp in (0.22, 0.52, 0.85):
                     t_local = min(1.0, (c_i + cp) / n_cues)
                     gp = (s_i + t_local) / max(1, len(scenes))
                     sub_item = clauses[c_i]
@@ -167,6 +196,8 @@ def audit_html_layout_headless(
                         "() => (window.AMVKit && typeof window.AMVKit.getDiagnostics === 'function') ? window.AMVKit.getDiagnostics() : null"
                     )
                     if diag:
+                        if "cam_zoom" in diag:
+                            zooms_seen.append(float(diag["cam_zoom"]))
                         if diag.get("overlap_count", 0) > 0:
                             layout_issues.append(
                                 {
@@ -187,6 +218,45 @@ def audit_html_layout_headless(
                                     "details": diag["out_of_safe"],
                                 }
                             )
+
+                    if cp in (0.22, 0.52):
+                        luma_grid = page.evaluate(_CANVAS_SAFEZONE_LUMA_JS)
+                        if isinstance(luma_grid, list) and len(luma_grid) > 0:
+                            cue_grids.append(luma_grid)
+
+                if len(cue_grids) == 2 and len(cue_grids[0]) == len(cue_grids[1]):
+                    g0, g1 = cue_grids[0], cue_grids[1]
+                    n_px = len(g0)
+                    changed = sum(1 for a, b in zip(g0, g1, strict=False) if abs(a - b) >= 3)
+                    active_ratio = changed / n_px
+                    mean_delta = sum(abs(a - b) for a, b in zip(g0, g1, strict=False)) / n_px
+                    if active_ratio > best_active_ratio:
+                        best_active_ratio = active_ratio
+                        best_mean_delta = mean_delta
+
+            zoom_span = (max(zooms_seen) - min(zooms_seen)) if len(zooms_seen) >= 2 else 0.0
+            scene_motion.append(
+                {
+                    "scene": sk,
+                    "active_pixel_ratio": round(best_active_ratio, 4),
+                    "mean_luma_delta": round(best_mean_delta, 3),
+                    "camera_zoom_span": round(zoom_span, 4),
+                }
+            )
+            if check_motion and best_active_ratio < min_motion_ratio:
+                layout_issues.append(
+                    {
+                        "scene": sk,
+                        "kind": "low_motion_static_slide",
+                        "active_pixel_ratio": round(best_active_ratio, 4),
+                        "required_min_ratio": min_motion_ratio,
+                        "hint": (
+                            "Scene motion energy is too low (resembles a static PPT slide). "
+                            "Wrap scene in K.cueCamera(...) with distinct zoom/focus stops and use kinetic actors "
+                            "(drawPhysicalMorph, drawTransformer, drawOptocoupler, drawChipActor, drawWaveScope, drawEvolvingPath)."
+                        ),
+                    }
+                )
         browser.close()
 
     return {
@@ -196,6 +266,7 @@ def audit_html_layout_headless(
         "js_errors": js_errors,
         "layout_issue_count": len(layout_issues),
         "layout_issues": layout_issues,
+        "scene_motion": scene_motion,
     }
 
 

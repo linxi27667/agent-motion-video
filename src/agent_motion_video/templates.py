@@ -501,7 +501,25 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
 
   let ACTIVE_PALETTE = window.AMV_PALETTES.obsidian;
 
+  function normalizePaletteAliases(pal) {
+    pal.accent = pal.accent || pal.accentGold;
+    pal.gold = pal.gold || pal.accentGold;
+    pal.amber = pal.amber || pal.accentGold;
+    pal.green = pal.green || pal.accentGreen;
+    pal.blue = pal.blue || pal.accentBlue;
+    pal.red = pal.red || pal.accentRed;
+    pal.ink = pal.ink || pal.textPrimary;
+    pal.sub = pal.sub || pal.textSecondary;
+    pal.muted = pal.muted || pal.textMuted;
+    pal.border = pal.border || pal.cardBorder;
+    pal.bg = pal.bg || pal.cardBg;
+    return pal;
+  }
+
+  Object.keys(window.AMV_PALETTES).forEach(k => normalizePaletteAliases(window.AMV_PALETTES[k]));
+
   function applyPaletteToDom(pal) {
+    normalizePaletteAliases(pal);
     ACTIVE_PALETTE = pal;
     const r = document.documentElement.style;
     r.setProperty("--bg-solid", pal.bgSolid);
@@ -535,7 +553,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   /* =========================================================================
-   * 2. AMVKit: High-Level Explainer Primitives + Safe-Zone & Overlap Guard
+   * 2. AMVKit v0.4.0: Spring Physics, VirtualCamera, Manim Operators & Actors
+   *    (Fuses Motion Canvas Camera/Signals + Remotion Spring/Paths + Manim)
    * ========================================================================= */
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -551,14 +570,53 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
   };
   const subProgress = (t, t0, t1) => clamp((t - t0) / Math.max(1e-6, t1 - t0), 0, 1);
 
+  function springEval(t, opts) {
+    t = clamp(t, 0, 1);
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const preset = typeof opts === "string" ? opts : (opts && opts.preset);
+    let stiffness = 195, damping = 15.5, mass = 1.0;
+    if (preset === "bouncy") { stiffness = 240; damping = 11.5; }
+    else if (preset === "snappy") { stiffness = 285; damping = 21.0; }
+    else if (preset === "gentle") { stiffness = 135; damping = 17.5; }
+    if (opts && typeof opts === "object") {
+      if (opts.stiffness) stiffness = opts.stiffness;
+      if (opts.damping) damping = opts.damping;
+      if (opts.mass) mass = opts.mass;
+    }
+    const wn = Math.sqrt(stiffness / Math.max(0.05, mass));
+    const zeta = damping / (2 * Math.sqrt(stiffness * Math.max(0.05, mass)));
+    const horizon = 0.68;
+    const evalAt = (u) => {
+      const tau = u * horizon;
+      if (zeta < 0.999) {
+        const wd = wn * Math.sqrt(1 - zeta * zeta);
+        return 1 - Math.exp(-zeta * wn * tau) * (Math.cos(wd * tau) + (zeta * wn / wd) * Math.sin(wd * tau));
+      }
+      return 1 - Math.exp(-wn * tau) * (1 + wn * tau);
+    };
+    const endVal = evalAt(1.0);
+    return evalAt(t) / (Math.abs(endVal) > 1e-5 ? endVal : 1.0);
+  }
+
+  function staggerEval(index, progress, delayStep, span) {
+    const step = delayStep !== undefined ? delayStep : 0.13;
+    const dur = span !== undefined ? span : 0.48;
+    return clamp((progress - index * step) / Math.max(1e-5, dur), 0, 1);
+  }
+
   window.AMVKit = {
     W: 1920,
     H: 1080,
     // Safe stage guaranteed clear of top HUD (0..145) and bottom floating subtitles (935..1080)
     SAFE: { x: 96, y: 154, w: 1728, h: 770, left: 96, top: 154, right: 1824, bottom: 924, cx: 960, cy: 539 },
     clamp, lerp, easeOutCubic, easeInOutCubic, easeOutBack, subProgress,
+    spring: springEval,
+    stagger: staggerEval,
     _boxes: [],
     _camZoom: 1.0,
+    _camFocusX: 960,
+    _camFocusY: 539,
 
     palette() { return ACTIVE_PALETTE; },
 
@@ -571,13 +629,66 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       return merged;
     },
 
+    setHudMetrics(val1, val2) {
+      if (val1 !== undefined && val1 !== null) {
+        document.getElementById("m1-val").textContent = String(val1);
+      }
+      if (val2 !== undefined && val2 !== null) {
+        document.getElementById("m2-val").textContent = String(val2);
+      }
+    },
+
+    rollingNumber(from, to, progress, opts) {
+      opts = opts || {};
+      const p = clamp(progress, 0, 1);
+      let v;
+      if (opts.log && from > 0 && to > 0) {
+        v = Math.exp(lerp(Math.log(from), Math.log(to), p));
+      } else {
+        v = lerp(from, to, p);
+      }
+      const dec = opts.decimals !== undefined ? opts.decimals : 0;
+      const numStr = dec > 0 ? v.toFixed(dec) : Math.round(v).toLocaleString("en-US");
+      return (opts.prefix || "") + numStr + (opts.suffix || "");
+    },
+
+    cueValue(cueIndex, cueProgress, values, transitionSpan) {
+      if (!Array.isArray(values) || values.length === 0) return 0;
+      const idx = clamp(Math.floor(cueIndex || 0), 0, values.length - 1);
+      const span = transitionSpan !== undefined ? transitionSpan : 0.38;
+      const u = springEval(clamp((cueProgress || 0) / Math.max(0.05, span), 0, 1), "gentle");
+      const cur = values[idx];
+      if (idx === 0) {
+        if (typeof cur === "number") return cur;
+        return Object.assign({}, cur);
+      }
+      const prev = values[idx - 1];
+      if (typeof cur === "number" && typeof prev === "number") {
+        return lerp(prev, cur, u);
+      }
+      if (cur && typeof cur === "object" && prev && typeof prev === "object") {
+        const out = Object.assign({}, cur);
+        Object.keys(cur).forEach(k => {
+          if (typeof cur[k] === "number" && typeof prev[k] === "number") {
+            out[k] = lerp(prev[k], cur[k], u);
+          }
+        });
+        return out;
+      }
+      return cur;
+    },
+
     beginFrame(ctx, opts) {
       opts = opts || {};
       const pal = opts.palette || ACTIVE_PALETTE;
       this._boxes = [];
       this._camZoom = opts.zoom || 1.0;
+      this._camFocusX = opts.camX !== undefined ? opts.camX : 960;
+      this._camFocusY = opts.camY !== undefined ? opts.camY : 539;
 
-      const grad = ctx.createRadialGradient(960, 540, 80, 960, 540, 1060);
+      const gx = 960 + (960 - this._camFocusX) * 0.18;
+      const gy = 540 + (539 - this._camFocusY) * 0.18;
+      const grad = ctx.createRadialGradient(gx, gy, 80, 960, 540, 1080);
       grad.addColorStop(0, pal.bgCenter);
       grad.addColorStop(1, pal.bgEdge);
       ctx.fillStyle = grad;
@@ -586,12 +697,61 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       const stepPx = Math.max(24, Math.round((opts.gridStep || 48) * this._camZoom));
       ctx.strokeStyle = pal.grid;
       ctx.lineWidth = 1;
-      const ox = (960 - (opts.camX || 960) * this._camZoom) % stepPx;
-      const oy = (540 - (opts.camY || 540) * this._camZoom) % stepPx;
+      const ox = ((960 - this._camFocusX * this._camZoom) % stepPx + stepPx) % stepPx;
+      const oy = ((539 - this._camFocusY * this._camZoom) % stepPx + stepPx) % stepPx;
       ctx.beginPath();
       for (let x = ox; x < 1920; x += stepPx) { ctx.moveTo(x, 0); ctx.lineTo(x, 1080); }
       for (let y = oy; y < 1080; y += stepPx) { ctx.moveTo(0, y); ctx.lineTo(1920, y); }
       ctx.stroke();
+    },
+
+    cueCamera(ctx, cueIndex, cueProgress, stops, fn) {
+      const defaultStop = { focusX: 960, focusY: 539, zoom: 1.0 };
+      const list = (Array.isArray(stops) && stops.length > 0) ? stops : [defaultStop];
+      const interp = this.cueValue(cueIndex, cueProgress, list.map(s => ({
+        focusX: s.focusX !== undefined ? s.focusX : 960,
+        focusY: s.focusY !== undefined ? s.focusY : 539,
+        zoom: s.zoom !== undefined ? s.zoom : 1.0,
+        spotlightR: s.spotlightR !== undefined ? s.spotlightR : 0
+      })), 0.40);
+
+      // Entrance push-in on cue 0 + subtle continuous cinema breathing so frame never freezes dead
+      let zoom = interp.zoom;
+      if ((cueIndex || 0) === 0 && list[0] && list[0].entranceZoom) {
+        const ez = springEval(clamp((cueProgress || 0) / 0.46, 0, 1), "gentle");
+        zoom = lerp(list[0].entranceZoom, interp.zoom, ez);
+      }
+      const breathe = 1 + 0.009 * Math.sin((cueProgress || 0) * Math.PI * 2);
+      const finalCam = {
+        focusX: interp.focusX + 3.5 * Math.sin((cueProgress || 0) * Math.PI * 2),
+        focusY: interp.focusY + 2.2 * Math.cos((cueProgress || 0) * Math.PI * 2),
+        zoom: zoom * breathe
+      };
+
+      this.beginFrame(ctx, { zoom: finalCam.zoom, camX: finalCam.focusX, camY: finalCam.focusY });
+      this.withCamera(ctx, finalCam, () => {
+        fn(finalCam);
+        if (interp.spotlightR > 40) {
+          this.drawSpotlight(ctx, { x: interp.focusX, y: interp.focusY, r: interp.spotlightR });
+        }
+      });
+      return finalCam;
+    },
+
+    drawSpotlight(ctx, cfg) {
+      cfg = cfg || {};
+      const pal = ACTIVE_PALETTE;
+      const x = cfg.x !== undefined ? cfg.x : 960;
+      const y = cfg.y !== undefined ? cfg.y : 539;
+      const r = cfg.r || 420;
+      const strength = cfg.strength !== undefined ? cfg.strength : (pal.isDark ? 0.34 : 0.14);
+      ctx.save();
+      const g = ctx.createRadialGradient(x, y, r * 0.45, x, y, r * 2.35);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, pal.isDark ? `rgba(4,6,10,${strength})` : `rgba(15,23,42,${strength})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 2400, y - 1600, 4800, 3200);
+      ctx.restore();
     },
 
     _registerBox(id, kind, x1, y1, x2, y2, checkSafe) {
@@ -632,6 +792,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       }
       return {
         box_count: this._boxes.length,
+        cam_zoom: Number(this._camZoom.toFixed(3)),
+        cam_focus: [Math.round(this._camFocusX), Math.round(this._camFocusY)],
         overlap_count: overlaps.length,
         out_of_safe_count: outOfSafe.length,
         overlaps,
@@ -643,10 +805,12 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       const zoom = (cam && cam.zoom) || 1.0;
       const fx = (cam && cam.focusX !== undefined) ? cam.focusX : 960;
       const fy = (cam && cam.focusY !== undefined) ? cam.focusY : 539;
-      const prevZoom = this._camZoom;
+      const prevZoom = this._camZoom, prevX = this._camFocusX, prevY = this._camFocusY;
       this._camZoom = zoom;
+      this._camFocusX = fx;
+      this._camFocusY = fy;
       document.getElementById("zoom-readout").textContent =
-        (ACTIVE_PALETTE.name.toUpperCase()) + " STAGE · " + zoom.toFixed(2) + "x";
+        (ACTIVE_PALETTE.name.toUpperCase()) + " CAMERA · " + zoom.toFixed(2) + "x";
       ctx.save();
       ctx.translate(960, 539);
       ctx.scale(zoom, zoom);
@@ -654,11 +818,13 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       try { fn(); } finally {
         ctx.restore();
         this._camZoom = prevZoom;
+        this._camFocusX = prevX;
+        this._camFocusY = prevY;
       }
     },
 
     roundRectPath(ctx, x, y, w, h, r) {
-      const rr = Math.min(r || 10, w / 2, h / 2);
+      const rr = Math.min(r || 10, Math.abs(w) / 2, Math.abs(h) / 2);
       ctx.beginPath();
       ctx.moveTo(x + rr, y);
       ctx.arcTo(x + w, y, x + w, y + h, rr);
@@ -674,6 +840,7 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       const size = opts.size || 22;
       const weight = opts.weight || "700";
       ctx.save();
+      if (opts.alpha !== undefined) ctx.globalAlpha *= opts.alpha;
       ctx.font = weight + " " + size + "px " + (opts.font || '"Microsoft YaHei UI", Consolas, sans-serif');
       ctx.textAlign = opts.align || "center";
       ctx.textBaseline = opts.baseline || "middle";
@@ -688,22 +855,622 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.restore();
     },
 
+    drawPillTag(ctx, cfg) {
+      const pal = ACTIVE_PALETTE;
+      const rawP = cfg.appear !== undefined ? clamp(cfg.appear, 0, 1) : 1.0;
+      if (rawP <= 0.01) return;
+      const sp = springEval(rawP, "bouncy");
+      const col = cfg.color || pal.accentBlue;
+      ctx.save();
+      ctx.font = '700 ' + (cfg.size || 19) + 'px "Microsoft YaHei UI", Consolas, sans-serif';
+      const w = cfg.w || (ctx.measureText(cfg.text || "").width + 36);
+      const h = cfg.h || 40;
+      this._registerBox(cfg.id || cfg.text, "pill", cfg.x - w / 2, cfg.y - h / 2, cfg.x + w / 2, cfg.y + h / 2, cfg.checkSafe);
+
+      ctx.translate(cfg.x, cfg.y);
+      ctx.scale(0.75 + 0.25 * sp, 0.75 + 0.25 * sp);
+      ctx.globalAlpha = clamp(rawP * 1.4, 0, 1);
+      this.roundRectPath(ctx, -w / 2, -h / 2, w, h, h / 2);
+      ctx.fillStyle = pal.cardBg;
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = col;
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(-w / 2 + 16, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = pal.textPrimary;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(cfg.text || "", 6, 1);
+      ctx.restore();
+    },
+
+    drawCircumscribe(ctx, cfg) {
+      const pal = ACTIVE_PALETTE;
+      const col = cfg.color || pal.accentGold;
+      const w = cfg.w || 340, h = cfg.h || 180;
+      const pad = cfg.pad !== undefined ? cfg.pad : 12;
+      const rx = cfg.x - w / 2 - pad, ry = cfg.y - h / 2 - pad;
+      const rw = w + pad * 2, rh = h + pad * 2;
+      const perim = 2 * (rw + rh);
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = cfg.width || 3.2;
+      ctx.setLineDash([perim * 0.28, perim * 0.22]);
+      ctx.lineDashOffset = -pulseT * perim * 1.2;
+      this.roundRectPath(ctx, rx, ry, rw, rh, cfg.radius || 16);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.12 + 0.08 * Math.sin(pulseT * Math.PI * 4);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.restore();
+    },
+
+    drawEvolvingPath(ctx, cfg) {
+      const pal = ACTIVE_PALETTE;
+      const pts = cfg.points || [];
+      if (pts.length < 2) return;
+      const prog = cfg.progress !== undefined ? clamp(cfg.progress, 0, 1) : 1.0;
+      if (prog <= 0.005) return;
+
+      const segs = [];
+      let totalLen = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+        const len = Math.hypot(dx, dy);
+        if (len > 0.01) {
+          segs.push({ x1: pts[i][0], y1: pts[i][1], x2: pts[i + 1][0], y2: pts[i + 1][1], len, start: totalLen });
+          totalLen += len;
+        }
+      }
+      if (totalLen <= 0.1) return;
+
+      const targetLen = totalLen * prog;
+      const col = cfg.color || pal.accentBlue;
+      const lw = cfg.width || 3.8;
+
+      const pointAtDist = (d) => {
+        const cd = clamp(d, 0, totalLen);
+        for (let i = 0; i < segs.length; i++) {
+          const s = segs[i];
+          if (cd <= s.start + s.len || i === segs.length - 1) {
+            const u = clamp((cd - s.start) / s.len, 0, 1);
+            return { x: lerp(s.x1, s.x2, u), y: lerp(s.y1, s.y2, u), ang: Math.atan2(s.y2 - s.y1, s.x2 - s.x1) };
+          }
+        }
+        return { x: pts[0][0], y: pts[0][1], ang: 0 };
+      };
+
+      ctx.save();
+      if (cfg.showTrack) {
+        ctx.strokeStyle = pal.progTrack;
+        ctx.lineWidth = lw;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (cfg.dashed) ctx.setLineDash(cfg.dash || [10, 7]);
+      ctx.beginPath();
+      ctx.moveTo(segs[0].x1, segs[0].y1);
+      let tip = { x: segs[0].x1, y: segs[0].y1, ang: 0 };
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (targetLen >= s.start + s.len) {
+          ctx.lineTo(s.x2, s.y2);
+          tip = { x: s.x2, y: s.y2, ang: Math.atan2(s.y2 - s.y1, s.x2 - s.x1) };
+        } else if (targetLen > s.start) {
+          const u = (targetLen - s.start) / s.len;
+          tip = { x: lerp(s.x1, s.x2, u), y: lerp(s.y1, s.y2, u), ang: Math.atan2(s.y2 - s.y1, s.x2 - s.x1) };
+          ctx.lineTo(tip.x, tip.y);
+          break;
+        }
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (cfg.arrow !== false) {
+        const head = cfg.headSize || 13;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(tip.x, tip.y);
+        ctx.lineTo(tip.x - head * Math.cos(tip.ang - 0.42), tip.y - head * Math.sin(tip.ang - 0.42));
+        ctx.lineTo(tip.x - head * Math.cos(tip.ang + 0.42), tip.y - head * Math.sin(tip.ang + 0.42));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      const pCount = cfg.particles !== undefined ? cfg.particles : 3;
+      if (pCount > 0 && typeof cfg.pulseT === "number" && prog > 0.15) {
+        const pCol = cfg.particleColor || pal.accentGold;
+        for (let k = 0; k < pCount; k++) {
+          const frac = ((cfg.pulseT + k / pCount) % 1.0 + 1.0) % 1.0;
+          const pt = pointAtDist(frac * targetLen);
+          ctx.fillStyle = pCol;
+          ctx.globalAlpha = 0.26;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, lw * 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1.0;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, lw * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (cfg.label && prog > 0.45) {
+        const mid = pointAtDist(totalLen * 0.5);
+        this.drawCrispText(ctx, cfg.label, mid.x + (cfg.labelDx || 0), mid.y + (cfg.labelDy !== undefined ? cfg.labelDy : -20), {
+          size: cfg.labelSize || 18,
+          color: col
+        });
+      }
+      ctx.restore();
+    },
+
+    drawPhysicalMorph(ctx, cfg) {
+      // 2.5D Isometric Physical Core/Block Collapse & Volume Comparison Actor
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 820, h = cfg.h || 320;
+      const x1 = cfg.x - w / 2, y1 = cfg.y - h / 2;
+      this._registerBox(cfg.id || "morph_core", "morph", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const rawP = cfg.morph !== undefined ? clamp(cfg.morph, 0, 1) : 1.0;
+      const sp = springEval(rawP, "bouncy");
+      const targetScale = cfg.targetScale !== undefined ? cfg.targetScale : 0.46;
+      const curScale = lerp(1.0, targetScale, clamp(sp, 0, 1.12));
+
+      ctx.save();
+      this.roundRectPath(ctx, x1, y1, w, h, 16);
+      ctx.fillStyle = pal.cardBg;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = pal.cardBorder;
+      ctx.stroke();
+
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, cfg.x, y1 + 30, { size: 21, color: pal.textPrimary });
+      }
+
+      const drawIsoCube = (cx, cy, bw, bh, depth, baseCol, topCol, sideCol, label, subLabel) => {
+        const dx = depth * 0.72, dy = -depth * 0.46;
+        const fx = cx - bw / 2, fy = cy - bh / 2 + 12;
+        ctx.save();
+        // Ground contact shadow
+        ctx.fillStyle = pal.isDark ? "rgba(0,0,0,0.38)" : "rgba(15,23,42,0.10)";
+        ctx.beginPath();
+        ctx.ellipse(cx + dx * 0.35, fy + bh + 12, bw * 0.62, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Front face
+        ctx.fillStyle = baseCol;
+        ctx.strokeStyle = pal.isDark ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.22)";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.rect(fx, fy, bw, bh);
+        ctx.fill();
+        ctx.stroke();
+
+        // Top face
+        ctx.fillStyle = topCol;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + dx, fy + dy);
+        ctx.lineTo(fx + bw + dx, fy + dy);
+        ctx.lineTo(fx + bw, fy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Right side face
+        ctx.fillStyle = sideCol;
+        ctx.beginPath();
+        ctx.moveTo(fx + bw, fy);
+        ctx.lineTo(fx + bw + dx, fy + dy);
+        ctx.lineTo(fx + bw + dx, fy + bh + dy);
+        ctx.lineTo(fx + bw, fy + bh);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Lamination / core lines on front face
+        ctx.strokeStyle = "rgba(255,255,255,0.26)";
+        ctx.lineWidth = 1.3;
+        for (let k = 1; k <= 3; k++) {
+          const lx = fx + (bw * k) / 4;
+          ctx.beginPath();
+          ctx.moveTo(lx, fy + 8);
+          ctx.lineTo(lx, fy + bh - 8);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        if (label) this.drawCrispText(ctx, label, cx, y1 + h - 46, { size: 19, color: pal.textPrimary });
+        if (subLabel) this.drawCrispText(ctx, subLabel, cx, y1 + h - 20, { size: 16, color: pal.textSecondary, weight: "600" });
+      };
+
+      const leftX = x1 + w * 0.25, rightX = x1 + w * 0.75, midY = y1 + h * 0.50;
+      const baseSize = Math.min(126, h * 0.40);
+
+      // Left legacy massive block
+      drawIsoCube(
+        leftX, midY, baseSize * 1.15, baseSize, baseSize * 0.55,
+        "#64748B", "#94A3B8", "#475569",
+        cfg.fromLabel || "50Hz 传统工频铁芯",
+        cfg.fromSub || "体积 100% · 笨重发热"
+      );
+
+      // Center dynamic transformation arrow + rolling compression ratio
+      const ratioPct = Math.round(lerp(100, cfg.toPercent !== undefined ? cfg.toPercent : 25, easeOutCubic(rawP)));
+      this.drawFlowArrow(ctx, {
+        x1: x1 + w * 0.41, y1: midY, x2: x1 + w * 0.57, y2: midY,
+        label: cfg.arrowLabel || ("体积坍缩 -> " + ratioPct + "%"),
+        color: pal.accentGold, progress: clamp(rawP * 1.4, 0.2, 1), pulseT: cfg.pulseT !== undefined ? cfg.pulseT : rawP * 2, particles: 3
+      });
+
+      // Right collapsing high-frequency core + shockwave compression rings
+      if (rawP > 0.05) {
+        const ringT = ((cfg.pulseT !== undefined ? cfg.pulseT : rawP) * 1.8) % 1.0;
+        ctx.save();
+        ctx.strokeStyle = pal.accentGreen;
+        ctx.globalAlpha = (1 - ringT) * 0.55;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(rightX, midY, baseSize * 0.42 + ringT * 56, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      drawIsoCube(
+        rightX, midY,
+        baseSize * 1.15 * curScale, baseSize * curScale, baseSize * 0.55 * curScale,
+        pal.accentGreen, "#34D399", "#047857",
+        cfg.toLabel || "150kHz 氮化镓高频磁芯",
+        cfg.toSub || ("仅 " + ratioPct + "% 体积 (-" + (100 - ratioPct) + "%)")
+      );
+      ctx.restore();
+    },
+
+    drawTransformer(ctx, cfg) {
+      // Animated Magnetic-Coupling & Physical Isolation Trench Actor
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 780, h = cfg.h || 340;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "transformer", "transformer", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const fluxOn = cfg.flux !== undefined ? clamp(cfg.flux, 0, 1) : 1.0;
+      const gapW = cfg.gapWidth || 104;
+
+      ctx.save();
+      this.roundRectPath(ctx, x1, y1, w, h, 16);
+      ctx.fillStyle = pal.cardBg;
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = pal.cardBorder;
+      ctx.stroke();
+
+      // Physical PCB Isolation Trench in center (zero conductive wire!)
+      const gx1 = cx - gapW / 2, gy1 = y1 + 48, gh = h - 96;
+      ctx.fillStyle = pal.isDark ? "rgba(56, 189, 248, 0.08)" : "rgba(217, 119, 6, 0.08)";
+      ctx.fillRect(gx1, gy1, gapW, gh);
+      ctx.strokeStyle = pal.accentGold;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(gx1, gy1, gapW, gh);
+      ctx.setLineDash([]);
+
+      // Diagonal safety hatch marks inside trench
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(gx1, gy1, gapW, gh);
+      ctx.clip();
+      ctx.strokeStyle = pal.isDark ? "rgba(251,191,36,0.16)" : "rgba(217,119,6,0.16)";
+      ctx.lineWidth = 1.5;
+      for (let yy = gy1 - gapW; yy < gy1 + gh + gapW; yy += 18) {
+        ctx.beginPath();
+        ctx.moveTo(gx1, yy);
+        ctx.lineTo(gx1 + gapW, yy + gapW);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Expanding Magnetic Flux Ellipses bridging across the isolation trench!
+      if (fluxOn > 0.05) {
+        for (let k = 0; k < 4; k++) {
+          const ph = ((pulseT * 1.6 + k / 4) % 1.0 + 1.0) % 1.0;
+          const rx = lerp(34, w * 0.30, ph);
+          const ry = lerp(28, gh * 0.46, ph);
+          ctx.save();
+          ctx.strokeStyle = pal.accentBlue;
+          ctx.lineWidth = 2.6;
+          ctx.globalAlpha = (1 - ph) * 0.78 * fluxOn;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + 4, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Draw helical copper windings (Primary on left = danger red, Secondary on right = safe green)
+      const drawWinding = (wx, turns, col, leadLeft) => {
+        const coilH = gh * 0.72;
+        const top = cy + 4 - coilH / 2;
+        const step = coilH / turns;
+        const dir = leadLeft ? -1 : 1;
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 5.2;
+        ctx.lineCap = "round";
+        // Lead-in & lead-out terminals
+        ctx.beginPath();
+        ctx.moveTo(wx + dir * 92, top);
+        ctx.lineTo(wx, top);
+        ctx.moveTo(wx, top + coilH);
+        ctx.lineTo(wx + dir * 92, top + coilH);
+        ctx.stroke();
+
+        for (let i = 0; i < turns; i++) {
+          const ty = top + i * step;
+          ctx.beginPath();
+          ctx.ellipse(wx, ty + step * 0.5, 28, step * 0.56, 0, leadLeft ? -Math.PI * 0.55 : Math.PI * 0.45, leadLeft ? Math.PI * 0.55 : Math.PI * 1.55);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+
+      const priX = cx - gapW / 2 - 48;
+      const secX = cx + gapW / 2 + 48;
+      drawWinding(priX, 6, pal.accentRed, true);
+      drawWinding(secX, 3, pal.accentGreen, false);
+
+      // Animated traveling current beads on primary & secondary leads
+      if (fluxOn > 0.1) {
+        const u = (pulseT * 2.2) % 1.0;
+        ctx.fillStyle = pal.accentRed;
+        ctx.beginPath();
+        ctx.arc(lerp(priX - 88, priX - 8, u), cy + 4 - gh * 0.36, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pal.accentGreen;
+        ctx.beginPath();
+        ctx.arc(lerp(secX + 8, secX + 88, u), cy + 4 - gh * 0.36, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      this.drawCrispText(ctx, cfg.title || "高频磁耦合变压器 · 零导线隔空传能", cx, y1 + 26, { size: 20, color: pal.textPrimary });
+      this.drawCrispText(ctx, cfg.primaryLabel || "初级 220V 高压侧", x1 + w * 0.19, y1 + h - 24, { size: 17, color: pal.accentRed });
+      this.drawCrispText(ctx, cfg.gapLabel || "≥6mm 安规隔离沟", cx, y1 + h - 24, { size: 17, color: pal.accentGold });
+      this.drawCrispText(ctx, cfg.secondaryLabel || "次级 20V 安全侧", x1 + w * 0.81, y1 + h - 24, { size: 17, color: pal.accentGreen });
+      ctx.restore();
+    },
+
+    drawOptocoupler(ctx, cfg) {
+      // Animated Optocoupler Infrared Photon-Beam Feedback Bridge Actor
+      const pal = ACTIVE_PALETTE;
+      const w = cfg.w || 680, h = cfg.h || 230;
+      const cx = cfg.x, cy = cfg.y;
+      const x1 = cx - w / 2, y1 = cy - h / 2;
+      this._registerBox(cfg.id || "optocoupler", "optocoupler", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const active = cfg.active !== false;
+      const dirLeft = cfg.direction !== "right"; // Default: right (secondary 20V) shoots IR beam left (primary PWM)
+
+      ctx.save();
+      this.roundRectPath(ctx, x1, y1, w, h, 16);
+      ctx.fillStyle = pal.cardBg;
+      ctx.fill();
+      ctx.lineWidth = active ? 2.6 : 1.6;
+      ctx.strokeStyle = active ? pal.accentBlue : pal.cardBorder;
+      ctx.stroke();
+
+      // Central dielectric optical barrier
+      ctx.fillStyle = pal.isDark ? "rgba(56,189,248,0.10)" : "rgba(22,119,255,0.07)";
+      ctx.fillRect(cx - 38, y1 + 38, 76, h - 72);
+      ctx.strokeStyle = pal.accentGold;
+      ctx.setLineDash([6, 5]);
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(cx - 38, y1 + 38, 76, h - 72);
+      ctx.setLineDash([]);
+
+      const emitterX = dirLeft ? cx + 150 : cx - 150;
+      const receiverX = dirLeft ? cx - 150 : cx + 150;
+      const midY = cy + 6;
+
+      // Emitter IR LED node
+      const glowR = 26 + 6 * Math.sin(pulseT * Math.PI * 6);
+      ctx.fillStyle = pal.accentBlue;
+      ctx.globalAlpha = active ? 0.20 : 0.06;
+      ctx.beginPath();
+      ctx.arc(emitterX, midY, glowR * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+
+      ctx.strokeStyle = pal.accentGreen;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(emitterX, midY, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      // Diode triangle inside emitter
+      ctx.fillStyle = pal.accentGreen;
+      ctx.beginPath();
+      ctx.moveTo(emitterX - 10, midY - 12);
+      ctx.lineTo(emitterX - 10, midY + 12);
+      ctx.lineTo(emitterX + 12, midY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Receiver Phototransistor node
+      ctx.strokeStyle = pal.accentGold;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(receiverX, midY, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(receiverX - 6, midY - 14);
+      ctx.lineTo(receiverX - 6, midY + 14);
+      ctx.moveTo(receiverX - 6, midY - 6);
+      ctx.lineTo(receiverX + 12, midY - 15);
+      ctx.moveTo(receiverX - 6, midY + 6);
+      ctx.lineTo(receiverX + 12, midY + 15);
+      ctx.stroke();
+
+      // Flying Infrared Photon Wave-Packets crossing the isolation barrier!
+      if (active) {
+        const startX = dirLeft ? emitterX - 36 : emitterX + 36;
+        const endX = dirLeft ? receiverX + 36 : receiverX - 36;
+        for (let b = 0; b < 2; b++) {
+          const by = midY + (b === 0 ? -11 : 11);
+          ctx.strokeStyle = pal.accentBlue;
+          ctx.globalAlpha = 0.35;
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.moveTo(startX, by);
+          ctx.lineTo(endX, by);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          for (let p = 0; p < 3; p++) {
+            const u = ((pulseT * 1.9 + p / 3 + b * 0.16) % 1.0 + 1.0) % 1.0;
+            const px = lerp(startX, endX, u);
+            const py = by + Math.sin(u * Math.PI * 6) * 3.5;
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = pal.accentBlue;
+            ctx.beginPath();
+            ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      this.drawCrispText(ctx, cfg.title || "光电耦合器 (Optocoupler) · 红外光隔空报信", cx, y1 + 24, { size: 19, color: pal.textPrimary });
+      this.drawCrispText(ctx, cfg.emitterLabel || "次级 LED 转红外光", emitterX, y1 + h - 22, { size: 16, color: pal.accentGreen });
+      this.drawCrispText(ctx, cfg.barrierLabel || "光穿隔离沟", cx, y1 + h - 22, { size: 16, color: pal.accentBlue });
+      this.drawCrispText(ctx, cfg.receiverLabel || "初级光敏管调占空比", receiverX, y1 + h - 22, { size: 16, color: pal.accentGold });
+      ctx.restore();
+    },
+
+    drawChipActor(ctx, cfg) {
+      // Animated Semiconductor / GaN / PWM / MCU Die Package Actor
+      const pal = ACTIVE_PALETTE;
+      const rawP = cfg.appear !== undefined ? clamp(cfg.appear, 0, 1) : 1.0;
+      if (rawP <= 0.01) return;
+      const sp = springEval(rawP, "snappy");
+
+      const w = cfg.w || 320, h = cfg.h || 200;
+      const cx = cfg.x, cy = cfg.y;
+      this._registerBox(cfg.id || cfg.title || "chip", "chip", cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cfg.checkSafe);
+
+      const accent = cfg.accent || pal.accentGold;
+      const pulseT = cfg.pulseT !== undefined ? cfg.pulseT : 0;
+      const active = cfg.active !== false;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(0.82 + 0.18 * sp, 0.82 + 0.18 * sp);
+      ctx.globalAlpha = clamp(rawP * 1.3, 0, 1);
+
+      // Metallic IC pins on left/right & top/bottom
+      const pkgW = w * 0.62, pkgH = h * 0.62;
+      ctx.strokeStyle = pal.lineNeutral;
+      ctx.lineWidth = 4.5;
+      for (let i = -2; i <= 2; i++) {
+        const py = i * (pkgH * 0.18);
+        ctx.beginPath();
+        ctx.moveTo(-pkgW / 2 - 18, py);
+        ctx.lineTo(-pkgW / 2, py);
+        ctx.moveTo(pkgW / 2, py);
+        ctx.lineTo(pkgW / 2 + 18, py);
+        ctx.stroke();
+      }
+      for (let i = -2; i <= 2; i++) {
+        const px = i * (pkgW * 0.18);
+        ctx.beginPath();
+        ctx.moveTo(px, -pkgH / 2 - 14);
+        ctx.lineTo(px, -pkgH / 2);
+        ctx.moveTo(px, pkgH / 2);
+        ctx.lineTo(px, pkgH / 2 + 14);
+        ctx.stroke();
+      }
+
+      // Radiating high-speed switching wave halo when active
+      if (active) {
+        const ph = (pulseT * 2.2) % 1.0;
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = (1 - ph) * 0.55;
+        ctx.lineWidth = 2.4;
+        this.roundRectPath(ctx, -pkgW / 2 - ph * 26, -pkgH / 2 - ph * 20, pkgW + ph * 52, pkgH + ph * 40, 16);
+        ctx.stroke();
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Dark epoxy IC body
+      this.roundRectPath(ctx, -pkgW / 2, -pkgH / 2, pkgW, pkgH, 12);
+      ctx.fillStyle = pal.isDark ? "#131C27" : "#1E293B";
+      ctx.fill();
+      ctx.lineWidth = active ? 2.8 : 1.6;
+      ctx.strokeStyle = active ? accent : "#64748B";
+      ctx.stroke();
+
+      // Pin-1 orientation dot
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(-pkgW / 2 + 16, -pkgH / 2 + 16, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Chip markings
+      this.drawCrispText(ctx, cfg.chipCode || "GaN 150kHz", 0, -10, {
+        size: 21, color: "#FFFFFF", stroke: "rgba(15,23,42,0.92)"
+      });
+      if (cfg.badge) {
+        this.drawCrispText(ctx, cfg.badge, 0, 18, {
+          size: 16, color: pal.isDark ? accent : "#FBBF24", stroke: "rgba(15,23,42,0.92)"
+        });
+      }
+      if (cfg.title) {
+        this.drawCrispText(ctx, cfg.title, 0, h / 2 - 14, { size: 18, color: pal.textPrimary });
+      }
+      ctx.restore();
+    },
+
     drawCard(ctx, cfg) {
       const pal = ACTIVE_PALETTE;
       const appear = cfg.appear !== undefined ? clamp(cfg.appear, 0, 1) : 1.0;
       if (appear <= 0.01) return;
 
+      const sp = springEval(appear, "snappy");
       const w = cfg.w || 320, h = cfg.h || 168;
-      const liftY = (1 - easeOutCubic(appear)) * 16;
+      const liftY = (1 - clamp(sp, 0, 1.1)) * 22;
       const x1 = cfg.x - w / 2, y1 = cfg.y - h / 2 + liftY;
       const accent = cfg.accent || pal.accentBlue;
 
-      this._registerBox(cfg.id || cfg.title, "card", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+      this._registerBox(cfg.id || cfg.title, "card", cfg.x - w / 2, cfg.y - h / 2, cfg.x + w / 2, cfg.y + h / 2, cfg.checkSafe);
 
       ctx.save();
-      ctx.globalAlpha = appear * (cfg.alpha !== undefined ? cfg.alpha : 1.0);
-      ctx.shadowColor = pal.isDark ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.08)";
-      ctx.shadowBlur = 20;
+      ctx.translate(cfg.x, cfg.y + liftY);
+      const sc = (0.88 + 0.12 * sp) * (cfg.active ? 1.025 : 1.0);
+      ctx.scale(sc, sc);
+      ctx.translate(-cfg.x, -(cfg.y + liftY));
+
+      ctx.globalAlpha = clamp(appear * 1.25, 0, 1) * (cfg.alpha !== undefined ? cfg.alpha : (cfg.active === false ? 0.72 : 1.0));
+      ctx.shadowColor = pal.isDark ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.09)";
+      ctx.shadowBlur = cfg.active ? 24 : 14;
       ctx.shadowOffsetY = 6;
       this.roundRectPath(ctx, x1, y1, w, h, cfg.radius || 12);
       ctx.fillStyle = cfg.fill || (cfg.active === false ? pal.cardMutedBg : pal.cardBg);
@@ -711,7 +1478,7 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
 
-      ctx.lineWidth = cfg.active === false ? 1.2 : 2.4;
+      ctx.lineWidth = cfg.active === false ? 1.2 : 2.6;
       ctx.strokeStyle = cfg.active === false ? pal.cardBorder : accent;
       ctx.stroke();
 
@@ -759,72 +1526,37 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
     },
 
     drawFlowArrow(ctx, cfg) {
-      const pal = ACTIVE_PALETTE;
-      const prog = cfg.progress !== undefined ? clamp(cfg.progress, 0, 1) : 1.0;
-      if (prog <= 0.01) return;
-
-      const x1 = cfg.x1, y1 = cfg.y1;
-      const x2 = lerp(x1, cfg.x2, prog), y2 = lerp(y1, cfg.y2, prog);
-      const col = cfg.color || pal.accentBlue;
-      const lw = cfg.width || 3.4;
-
-      ctx.save();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = lw;
-      ctx.lineCap = "round";
-      if (cfg.dashed) ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Arrowhead
-      const ang = Math.atan2(cfg.y2 - y1, cfg.x2 - x1);
-      const head = cfg.headSize || 12;
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - head * Math.cos(ang - 0.42), y2 - head * Math.sin(ang - 0.42));
-      ctx.lineTo(x2 - head * Math.cos(ang + 0.42), y2 - head * Math.sin(ang + 0.42));
-      ctx.closePath();
-      ctx.fill();
-
-      // Animated traveling signal/energy particles
-      if (typeof cfg.pulseT === "number" && prog > 0.25) {
-        const count = cfg.particles || 2;
-        for (let k = 0; k < count; k++) {
-          const u = ((cfg.pulseT + k / count) % 1.0) * prog;
-          const px = lerp(x1, cfg.x2, u), py = lerp(y1, cfg.y2, u);
-          ctx.fillStyle = pal.accentGold;
-          ctx.beginPath();
-          ctx.arc(px, py, lw * 1.45, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      if (cfg.label && prog > 0.55) {
-        const mx = lerp(x1, cfg.x2, 0.5), my = lerp(y1, cfg.y2, 0.5) + (cfg.labelDy || -18);
-        this.drawCrispText(ctx, cfg.label, mx, my, { size: cfg.labelSize || 18, color: col });
-      }
-      ctx.restore();
+      this.drawEvolvingPath(ctx, {
+        points: [[cfg.x1, cfg.y1], [cfg.x2, cfg.y2]],
+        progress: cfg.progress !== undefined ? cfg.progress : 1.0,
+        color: cfg.color,
+        width: cfg.width || 3.6,
+        dashed: cfg.dashed,
+        headSize: cfg.headSize || 13,
+        particles: cfg.particles !== undefined ? cfg.particles : 2,
+        pulseT: cfg.pulseT,
+        label: cfg.label,
+        labelDy: cfg.labelDy,
+        labelSize: cfg.labelSize
+      });
     },
 
     drawCallout(ctx, cfg) {
       const pal = ACTIVE_PALETTE;
-      const appear = cfg.appear !== undefined ? easeOutCubic(cfg.appear) : 1.0;
+      const appear = cfg.appear !== undefined ? clamp(cfg.appear, 0, 1) : 1.0;
       if (appear <= 0.01) return;
+      const sp = springEval(appear, "bouncy");
 
       const tx = cfg.targetX, ty = cfg.targetY;
       const col = cfg.color || pal.accentGold;
-      const pulse = 1 + 0.08 * Math.sin((cfg.pulseT || 0) * Math.PI * 4);
-      const r = (cfg.r || 34) * pulse;
+      const pulse = 1 + 0.09 * Math.sin((cfg.pulseT || 0) * Math.PI * 4);
+      const r = (cfg.r || 34) * pulse * clamp(sp, 0.2, 1.15);
 
       ctx.save();
-      ctx.globalAlpha = appear;
-      ctx.font = '700 22px "Microsoft YaHei UI", Consolas, sans-serif';
+      ctx.globalAlpha = clamp(appear * 1.3, 0, 1);
+      ctx.font = '700 21px "Microsoft YaHei UI", Consolas, sans-serif';
       const tw = ctx.measureText(cfg.label || "").width + 34;
-      const th = 46;
+      const th = 44;
       const lx = clamp(tx + (cfg.dx || 64), this.SAFE.left, this.SAFE.right - tw);
       const ly = clamp(ty + (cfg.dy || -68), this.SAFE.top, this.SAFE.bottom - th);
 
@@ -854,28 +1586,34 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.restore();
     },
 
-    drawSignalPlot(ctx, cfg) {
+    drawWaveScope(ctx, cfg) {
       const pal = ACTIVE_PALETTE;
-      const w = cfg.w || 760, h = cfg.h || 260;
+      const w = cfg.w || 760, h = cfg.h || 250;
       const x1 = cfg.x - w / 2, y1 = cfg.y - h / 2;
-      this._registerBox(cfg.id || cfg.title || "plot", "plot", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
+      this._registerBox(cfg.id || cfg.title || "scope", "plot", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
 
       ctx.save();
-      this.roundRectPath(ctx, x1, y1, w, h, 12);
+      this.roundRectPath(ctx, x1, y1, w, h, 14);
       ctx.fillStyle = pal.cardBg;
       ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = pal.cardBorder;
+      ctx.lineWidth = cfg.active ? 2.4 : 1.6;
+      ctx.strokeStyle = cfg.active ? (cfg.accent || pal.accentBlue) : pal.cardBorder;
       ctx.stroke();
 
       if (cfg.title) {
-        ctx.fillStyle = pal.textSecondary;
-        ctx.font = '700 17px "Microsoft YaHei UI", Consolas, sans-serif';
+        ctx.fillStyle = pal.textPrimary;
+        ctx.font = '700 18px "Microsoft YaHei UI", Consolas, sans-serif';
         ctx.textAlign = "left";
         ctx.fillText(cfg.title, x1 + 22, y1 + 30);
       }
+      if (cfg.readout) {
+        ctx.fillStyle = cfg.accent || pal.accentGold;
+        ctx.font = '700 18px Consolas, "Microsoft YaHei UI", monospace';
+        ctx.textAlign = "right";
+        ctx.fillText(cfg.readout, x1 + w - 22, y1 + 30);
+      }
 
-      const px = x1 + 26, py = y1 + 52, pw = w - 52, ph = h - 74;
+      const px = x1 + 26, py = y1 + 50, pw = w - 52, ph = h - 70;
       ctx.strokeStyle = pal.grid;
       ctx.lineWidth = 1;
       for (let g = 1; g <= 3; g++) {
@@ -887,18 +1625,26 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       }
 
       const maxU = cfg.reveal !== undefined ? clamp(cfg.reveal, 0, 1) : 1.0;
-      const steps = Math.max(12, Math.round(180 * maxU));
+      const steps = Math.max(16, Math.round(220 * maxU));
+      const phase = cfg.phase !== undefined ? cfg.phase : (cfg.playhead || 0);
+      let tipX = px, tipY = py + ph * 0.5, tipCol = pal.accentBlue;
+
       (cfg.series || []).forEach((s) => {
-        ctx.strokeStyle = s.color || pal.accentBlue;
-        ctx.lineWidth = s.width || 3.0;
+        const col = s.color || pal.accentBlue;
+        tipCol = col;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = s.width || 3.2;
+        ctx.lineJoin = "round";
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
-          const u = (i / 180);
-          const val = typeof s.fn === "function" ? clamp(s.fn(u), -1, 1) : 0;
+          const u = i / 220;
+          const val = typeof s.fn === "function" ? clamp(s.fn(u, phase), -1, 1) : 0;
           const sx = px + u * pw;
           const sy = py + ph * 0.5 - val * (ph * 0.40);
           if (i === 0) ctx.moveTo(sx, sy);
           else ctx.lineTo(sx, sy);
+          tipX = sx;
+          tipY = sy;
         }
         ctx.stroke();
       });
@@ -911,15 +1657,24 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.moveTo(cx, py);
         ctx.lineTo(cx, py + ph);
         ctx.stroke();
+      } else {
+        ctx.fillStyle = tipCol;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 5.2, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
+    },
+
+    drawSignalPlot(ctx, cfg) {
+      return this.drawWaveScope(ctx, cfg);
     },
 
     drawCompareBars(ctx, cfg) {
       const pal = ACTIVE_PALETTE;
       const w = cfg.w || 760, h = cfg.h || 260;
       const x1 = cfg.x - w / 2, y1 = cfg.y - h / 2;
-      const prog = cfg.progress !== undefined ? easeOutCubic(cfg.progress) : 1.0;
+      const prog = cfg.progress !== undefined ? springEval(cfg.progress, "gentle") : 1.0;
       this._registerBox(cfg.id || cfg.title || "bars", "bars", x1, y1, x1 + w, y1 + h, cfg.checkSafe);
 
       ctx.save();
@@ -955,7 +1710,7 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
         this.roundRectPath(ctx, barLeft, cy - 12, barMaxW, 24, 6);
         ctx.fill();
 
-        const frac = clamp((it.value || 0) / Math.max(1e-6, it.max || 100), 0, 1) * prog;
+        const frac = clamp((it.value || 0) / Math.max(1e-6, it.max || 100), 0, 1) * clamp(prog, 0, 1.08);
         ctx.fillStyle = it.color || pal.accentBlue;
         this.roundRectPath(ctx, barLeft, cy - 12, Math.max(8, barMaxW * frac), 24, 6);
         ctx.fill();
@@ -993,77 +1748,89 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
   function drawDefaultExplainerScene(ctx, sc, tLocal, cueIndex, cueProgress) {
     const K = window.AMVKit;
     const pal = K.palette();
-    const zoom = sc.index === 1 ? K.lerp(1.16, 1.00, K.easeOutCubic(K.subProgress(tLocal, 0, 0.26))) : 1.00;
 
-    K.beginFrame(ctx, { zoom });
-    K.withCamera(ctx, { zoom, focusX: 960, focusY: 539 }, () => {
-      if (sc.index === 1) {
-        K.drawCard(ctx, {
-          id: "c_in", x: 390, y: 410, w: 340, h: 175,
-          tag: "STAGE 01 · INPUT", title: "语义主题色板",
-          subtitle: "obsidian / paper\\ndaylight / blueprint",
-          accent: pal.accentBlue, progress: tLocal
+    if (sc.index === 1) {
+      K.cueCamera(ctx, cueIndex, cueProgress, [
+        { focusX: 960, focusY: 535, zoom: 1.02, entranceZoom: 1.18 },
+        { focusX: 960, focusY: 545, zoom: 1.10, spotlightR: 620 }
+      ], () => {
+        K.drawChipActor(ctx, {
+          id: "c_gan", x: 340, y: 365, w: 330, h: 210,
+          chipCode: "AMV v0.4 ENGINE", badge: "Spring + Camera",
+          title: "二阶弹簧与自动运镜", accent: pal.gold, pulseT: tLocal * 2,
+          appear: K.stagger(0, tLocal, 0.08, 0.28)
         });
-        K.drawCard(ctx, {
-          id: "c_mid", x: 960, y: 410, w: 360, h: 175,
-          tag: "STAGE 02 · AMVKIT", title: "安全舞台与图元库",
-          subtitle: "自动避让顶栏与底部字幕\\n零重叠框体碰撞自检",
-          accent: pal.accentGreen, active: cueIndex >= 0, progress: tLocal
+        K.drawPhysicalMorph(ctx, {
+          id: "m_core", x: 1180, y: 385, w: 980, h: 270,
+          title: "具象 2.5D 物理形变算子 · 告别静态 PPT 文字框",
+          fromLabel: "静态文字方框 PPT", fromSub: "体积臃肿 · 0 镜头运动",
+          toLabel: "AMVKit 动态物理演员", toPercent: 25, morph: K.subProgress(tLocal, 0.08, 0.82),
+          pulseT: tLocal * 2
         });
-        K.drawCard(ctx, {
-          id: "c_out", x: 1530, y: 410, w: 340, h: 175,
-          tag: "STAGE 03 · OUTPUT", title: "无框描边超清成片",
-          subtitle: "8.5px 后置描边悬浮字幕\\n48kHz 逐句零漂移锁死",
-          accent: pal.accentGold, active: cueIndex >= 1,
-          appear: cueIndex >= 1 ? K.lerp(0.55, 1.0, K.easeOutCubic(cueProgress)) : 0.75
+        K.drawEvolvingPath(ctx, {
+          points: [[515, 365], [675, 365]],
+          progress: K.subProgress(tLocal, 0.10, 0.45),
+          color: pal.gold, particles: 3, pulseT: tLocal * 2.2, label: "响应式信号"
         });
-        K.drawFlowArrow(ctx, { x1: 565, y1: 410, x2: 775, y2: 410, label: "主题令牌", color: pal.accentBlue, pulseT: tLocal * 2 });
-        K.drawFlowArrow(ctx, { x1: 1145, y1: 410, x2: 1355, y2: 410, label: "cueIndex 卡点", color: pal.accentGreen, pulseT: tLocal * 2 });
         K.drawCompareBars(ctx, {
-          id: "b_rate", x: 960, y: 725, w: 1120, h: 210,
-          title: "AI 自动生成科普视频 · 排版一次通过率对比",
-          progress: K.subProgress(tLocal, 0.08, 0.72),
+          id: "b_rate", x: 960, y: 745, w: 1340, h: 205,
+          title: "AI 科普视频帧间动态活跃度与零重叠通过率",
+          progress: K.subProgress(tLocal, 0.12, 0.78),
           items: [
-            { label: "裸写 Canvas 像素", value: 42, max: 100, displayValue: "42% (易重叠越界)", color: pal.lineNeutral },
-            { label: "AMVKit + SafeZone", value: 96, max: 100, displayValue: "96% (零重叠防撞)", color: pal.accentGreen }
+            { label: "传统卡片式生成", value: 18, max: 100, displayValue: "静态 PPT 感", color: pal.muted },
+            { label: "AMVKit v0.4 物理运镜", value: 96, max: 100, displayValue: "96% 真动画 + 零重叠", color: pal.green }
           ]
         });
-      } else if (sc.index === 2) {
-        K.drawSignalPlot(ctx, {
-          id: "p_sync", x: 960, y: 415, w: 1260, h: 310,
-          title: "48kHz 原子级语音包络 vs 中英切换死区消除 (280ms -> 40ms)",
-          playhead: tLocal,
+      });
+    } else if (sc.index === 2) {
+      K.cueCamera(ctx, cueIndex, cueProgress, [
+        { focusX: 960, focusY: 525, zoom: 1.03, entranceZoom: 1.15 },
+        { focusX: 980, focusY: 470, zoom: 1.12, spotlightR: 600 }
+      ], () => {
+        K.drawWaveScope(ctx, {
+          id: "p_sync", x: 960, y: 375, w: 1320, h: 280,
+          title: "48kHz 原子级语音包络 vs 实时动态相位示波器",
+          readout: K.rollingNumber(40, 0, tLocal, { suffix: ".00 ms 漂移" }),
+          active: true, accent: pal.blue, phase: tLocal,
           series: [
-            { color: pal.accentBlue, width: 3.2, fn: u => Math.sin(u * 26) * Math.exp(-((u * 5) % 1) * 1.4) * 0.82 },
-            { color: pal.accentGreen, width: 2.6, fn: u => 0.45 * Math.cos(u * 18 - tLocal * 6) }
+            { color: pal.blue, width: 3.4, fn: (u, ph) => Math.sin(u * 26 - ph * 14) * Math.exp(-((u * 4) % 1) * 1.1) * 0.85 },
+            { color: pal.green, width: 2.6, fn: (u, ph) => 0.48 * Math.cos(u * 16 - ph * 10) }
           ]
         });
-        K.drawCallout(ctx, {
-          id: "co_gap", targetX: 690, targetY: 380, dx: -360, dy: 245,
-          label: "中英断口自动收紧至 40ms 自然连读", color: pal.accentBlue,
-          appear: K.subProgress(tLocal, 0.05, 0.35), pulseT: tLocal
+        K.drawTransformer(ctx, {
+          id: "tx_demo", x: 960, y: 710, w: 1120, h: 270,
+          title: "具象工程演员示例 · 交变磁通波纹隔空耦合",
+          pulseT: tLocal * 2, flux: 1.0
         });
-        K.drawCallout(ctx, {
-          id: "co_cue", targetX: 1230, targetY: 380, dx: 40, dy: 245,
-          label: "呼吸气口中点帧级同步切词 (0.00ms)", color: pal.accentGreen,
-          appear: cueIndex >= 1 ? K.easeOutCubic(cueProgress) : K.subProgress(tLocal, 0.45, 0.75), pulseT: tLocal
+      });
+    } else {
+      K.cueCamera(ctx, cueIndex, cueProgress, [
+        { focusX: 960, focusY: 535, zoom: 1.02, entranceZoom: 1.14 },
+        { focusX: 960, focusY: 510, zoom: 1.10, spotlightR: 640 }
+      ], () => {
+        K.drawOptocoupler(ctx, {
+          id: "opto_demo", x: 960, y: 375, w: 1060, h: 245,
+          pulseT: tLocal * 2, active: true
         });
-      } else {
         K.drawCard(ctx, {
-          id: "s_eq", x: 560, y: 430, w: 520, h: 210,
+          id: "s_eq", x: 560, y: 695, w: 540, h: 205,
           tag: "AUDIO MASTERING", title: "1.65kHz -6dB 人声凹槽",
           subtitle: "配乐自动避让人声齿音区 + 动态侧链闪避\\n输出 48kHz / 320kbps 清澈母带",
-          accent: pal.accentBlue, progress: tLocal
+          accent: pal.blue, active: cueIndex === 0, progress: tLocal
         });
         K.drawCard(ctx, {
-          id: "s_qa", x: 1360, y: 430, w: 520, h: 210,
-          tag: "CONTACT SHEET & AUDIT", title: "4x4 关键帧拼图与碰撞门禁",
-          subtitle: "一键直出 16 宫格全局缩略图\\n自动拦截黑帧、AI 腔配色与框体重叠",
-          accent: pal.accentGreen, active: cueIndex >= 1 || tLocal > 0.4, progress: tLocal
+          id: "s_qa", x: 1360, y: 695, w: 540, h: 205,
+          tag: "MOTION & LAYOUT GATE", title: "防重叠 + 动态能量双门禁",
+          subtitle: "自动拦截静态 PPT 低动态画面\\n一键直出九宫格/十六宫格视觉速览",
+          accent: pal.green, active: cueIndex >= 1, progress: tLocal
         });
-        K.drawFlowArrow(ctx, { x1: 825, y1: 430, x2: 1095, y2: 430, label: "amv audit --check-layout", color: pal.accentGold, pulseT: tLocal * 2 });
-      }
-    });
+        K.drawEvolvingPath(ctx, {
+          points: [[838, 695], [1082, 695]],
+          progress: K.subProgress(tLocal, 0.05, 0.55),
+          color: pal.gold, particles: 3, pulseT: tLocal * 2.4, label: "--check-motion"
+        });
+      });
+    }
   }
 
   window.renderSceneFrame = function(...args) {

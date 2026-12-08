@@ -169,6 +169,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run headless browser across scenes/cues to catch JS errors, AMVKit overlaps, and safe-zone breaches.",
     )
+    p_audit.add_argument(
+        "--check-motion",
+        action="store_true",
+        help="Enforce minimum SafeZone inter-frame motion energy so static PPT-like slides fail audit.",
+    )
+    p_audit.add_argument(
+        "--min-motion-ratio",
+        default=0.015,
+        type=float,
+        help="Minimum active SafeZone pixel change ratio per scene when --check-motion is set (default 0.015).",
+    )
     p_audit.add_argument("--samples", default=4, type=int, help="Number of frames to sample across video.")
     p_audit.add_argument(
         "--expected-width", default=1920, type=int, help="Expected frame width (0 to skip)."
@@ -273,8 +284,13 @@ def main(argv: list[str] | None = None) -> int:
             html_res = audit_html_anti_slop(args.html)
             report["html_audit"] = html_res
             report["passed"] = report["passed"] and html_res["passed"]
-            if args.check_layout:
-                layout_res = audit_html_layout_headless(args.html, manifest_path=args.manifest)
+            if args.check_layout or args.check_motion:
+                layout_res = audit_html_layout_headless(
+                    args.html,
+                    manifest_path=args.manifest,
+                    check_motion=args.check_motion,
+                    min_motion_ratio=args.min_motion_ratio,
+                )
                 report["layout_audit"] = layout_res
                 report["passed"] = report["passed"] and layout_res["passed"]
         if args.video is not None:

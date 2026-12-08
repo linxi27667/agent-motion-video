@@ -51,7 +51,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.4.0"
     assert set(SUPPORTED_PALETTES) == {"obsidian", "paper", "daylight", "blueprint"}
 
 
@@ -311,14 +311,35 @@ def test_palettes_amvkit_and_headless_layout_overlap_guard(tmp_path: Path) -> No
     if detect_browser_executable() is None:
         return
 
-    # Clean paper project must pass headless AMVKit layout guard with 0 overlaps & 0 safe-zone breaches
+    # Clean paper project must pass BOTH headless AMVKit layout guard AND motion-energy gate!
     paper_dir = tmp_path / "pal_paper"
-    layout_ok = audit_html_layout_headless(paper_dir / "studio.html", paper_dir / "manifest.json")
+    layout_ok = audit_html_layout_headless(
+        paper_dir / "studio.html", paper_dir / "manifest.json", check_motion=True
+    )
     assert layout_ok["passed"] is True, layout_ok
+    assert all(m["active_pixel_ratio"] >= 0.015 for m in layout_ok["scene_motion"])
+
+    # Static PPT-style slide (zero animation across frames) must fail check_motion=True!
+    static_html = tmp_path / "static_ppt.html"
+    base_html = (paper_dir / "studio.html").read_text(encoding="utf-8")
+    static_injected = base_html.replace(
+        "</script>",
+        """
+        window.drawCustomScene = function(ctx, sc, t, ci, cp, K) {
+          K.beginFrame(ctx, { zoom: 1.0 });
+          K.drawCard(ctx, { id: "frozenCard", x: 960, y: 520, w: 460, h: 200, title: "Static PPT Box" });
+        };
+        </script>""",
+    )
+    static_html.write_text(static_injected, encoding="utf-8")
+    motion_bad = audit_html_layout_headless(
+        static_html, paper_dir / "manifest.json", check_motion=True, min_motion_ratio=0.015
+    )
+    assert motion_bad["passed"] is False
+    assert any(it["kind"] == "low_motion_static_slide" for it in motion_bad["layout_issues"])
 
     # Inject intentional card overlap + top-HUD safe-zone breach and confirm headless guard catches both!
     colliding_html = tmp_path / "colliding.html"
-    base_html = (paper_dir / "studio.html").read_text(encoding="utf-8")
     injected = base_html.replace(
         "</script>",
         """

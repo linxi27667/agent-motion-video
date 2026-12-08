@@ -187,10 +187,16 @@ def audit_html_layout_headless(
                     gp = (s_i + t_local) / max(1, len(scenes))
                     sub_item = clauses[c_i]
                     sub_h = sub_item.get("sub", "") if isinstance(sub_item, dict) else str(sub_item)
-                    page.evaluate(
-                        "([sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(sk, t, sub, gp, ce, ci, cp)",
-                        [sk, t_local, sub_h, gp, cp * 1.5, c_i, cp],
-                    )
+                    try:
+                        page.evaluate(
+                            "([sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(sk, t, sub, gp, ce, ci, cp)",
+                            [sk, t_local, sub_h, gp, cp * 1.5, c_i, cp],
+                        )
+                    except Exception as eval_exc:
+                        err_msg = f"[{sk} cue={c_i} t={t_local:.2f}] {eval_exc}"
+                        if err_msg not in js_errors:
+                            js_errors.append(err_msg)
+                        continue
                     checked_frames += 1
                     diag = page.evaluate(
                         "() => (window.AMVKit && typeof window.AMVKit.getDiagnostics === 'function') ? window.AMVKit.getDiagnostics() : null"

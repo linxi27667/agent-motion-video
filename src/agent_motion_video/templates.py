@@ -1724,6 +1724,8 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
     }
   };
 
+  window.K = window.AMVKit;
+
   /* =========================================================================
    * 3. Manifest Lifecycle & Default Bookmark-Driven Explainer Stage
    * ========================================================================= */

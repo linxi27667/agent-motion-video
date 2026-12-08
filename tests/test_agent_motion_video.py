@@ -51,7 +51,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.4.0"
+    assert __version__ == "0.4.1"
     assert set(SUPPORTED_PALETTES) == {"obsidian", "paper", "daylight", "blueprint"}
 
 
@@ -357,6 +357,19 @@ def test_palettes_amvkit_and_headless_layout_overlap_guard(tmp_path: Path) -> No
     kinds = {item["kind"] for item in layout_bad["layout_issues"]}
     assert "box_overlap" in kinds
     assert "out_of_safe_zone" in kinds
+
+    # Runtime JS ReferenceError inside drawCustomScene must return structured JSON failure, never crash Python!
+    broken_js_html = tmp_path / "broken_js.html"
+    broken_js_html.write_text(
+        base_html.replace(
+            "</script>",
+            "window.drawCustomScene = function() { nonExistentSymbolXYZ(); };</script>",
+        ),
+        encoding="utf-8",
+    )
+    js_bad = audit_html_layout_headless(broken_js_html, paper_dir / "manifest.json")
+    assert js_bad["passed"] is False
+    assert len(js_bad["js_errors"]) >= 1
 
 
 def test_cli_paper_palette_render_and_contact_sheet(

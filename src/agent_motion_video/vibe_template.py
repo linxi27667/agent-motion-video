@@ -456,22 +456,25 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.fillRect(0, 0, W, H);
 
       if (mode === "theater") {
-        // 沃壤R-W 49.7万赞同款: 45° Diagonal Volumetric Warm Spotlight Cone + Floating Dust Motes + Subtle Stage Horizon
+        // 沃壤R-W 49.7万赞同款: Soft Feathered 45° Volumetric Warm Spotlight Cone + Floating Dust Motes
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         const sway = Math.sin(t * Math.PI * 2) * 28;
+        ctx.save();
+        ctx.filter = "blur(46px)";
         const beamGrad = ctx.createLinearGradient(W * 0.08, -40, W * 0.68 + sway, H * 0.95);
-        beamGrad.addColorStop(0, "rgba(245, 200, 125, 0.20)");
-        beamGrad.addColorStop(0.55, "rgba(232, 182, 104, 0.085)");
+        beamGrad.addColorStop(0, "rgba(245, 200, 125, 0.24)");
+        beamGrad.addColorStop(0.55, "rgba(232, 182, 104, 0.10)");
         beamGrad.addColorStop(1, "rgba(232, 182, 104, 0.0)");
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
-        ctx.moveTo(-60, -60);
-        ctx.lineTo(W * 0.42, -60);
-        ctx.lineTo(W * 0.94 + sway, H + 40);
-        ctx.lineTo(W * 0.16 + sway * 0.5, H + 40);
+        ctx.moveTo(-80, -80);
+        ctx.lineTo(W * 0.44, -80);
+        ctx.lineTo(W * 0.96 + sway, H + 60);
+        ctx.lineTo(W * 0.14 + sway * 0.5, H + 60);
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
 
         // 42 Warm drifting dust motes inside the light beam
         for (let i = 0; i < 42; i++) {
@@ -879,14 +882,28 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.stroke();
       }
 
-      // 2. Additive-bloom golden comet trail traced by the epicycle tip
+      // 2. Additive-bloom golden comet trail (either 1D projected Fourier wave or 2D epicycle calligraphy)
       const trailSteps = 220;
-      const spanTheta = Math.min(maxTheta, Math.PI * 1.95);
+      const spanTheta = Math.min(maxTheta, Math.PI * 2.4);
+      const waveStartX = cx + baseR * 1.18;
       if (spanTheta > 0.02) {
+        if (cfg.projectWaveX) {
+          // Horizontal laser projection guide from rotating epicycle tip to waveform origin
+          ctx.save();
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.26)";
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([5, 6]);
+          ctx.beginPath();
+          ctx.moveTo(cur.x, cur.y);
+          ctx.lineTo(waveStartX, cur.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
         if (pal.isDark) ctx.globalCompositeOperation = "lighter";
         for (let pass = 0; pass < 2; pass++) {
           ctx.strokeStyle = trailCol;
-          ctx.globalAlpha = pass === 0 ? 0.28 : 0.94;
+          ctx.globalAlpha = pass === 0 ? 0.28 : 0.95;
           ctx.lineWidth = pass === 0 ? 8.5 : 2.8;
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
@@ -894,17 +911,20 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
           for (let s = 0; s <= trailSteps; s++) {
             const th = maxTheta - spanTheta + (s / trailSteps) * spanTheta;
             const pt = evalTip(th);
-            const waveOffsetX = cfg.projectWaveX ? (maxTheta - th) * cfg.projectWaveX : 0;
-            if (s === 0) ctx.moveTo(pt.x + waveOffsetX, pt.y);
-            else ctx.lineTo(pt.x + waveOffsetX, pt.y);
+            const drawX = cfg.projectWaveX ? (waveStartX + (maxTheta - th) * cfg.projectWaveX) : pt.x;
+            if (s === 0) ctx.moveTo(drawX, pt.y);
+            else ctx.lineTo(drawX, pt.y);
           }
           ctx.stroke();
         }
       }
       ctx.restore();
 
-      // 3. Glowing spark nib at tip
-      this.drawGlowOrb(ctx, { x: cur.x, y: cur.y, r: 4.8, haloR: 34, color: trailCol, pulseT: progress * 3 });
+      // 3. Glowing spark nib at tip (and at projected wave origin if projecting)
+      this.drawGlowOrb(ctx, { x: cur.x, y: cur.y, r: 4.6, haloR: 32, color: trailCol, pulseT: progress * 3 });
+      if (cfg.projectWaveX && spanTheta > 0.02) {
+        this.drawGlowOrb(ctx, { x: waveStartX, y: cur.y, r: 4.0, haloR: 24, color: trailCol, pulseT: progress * 3 });
+      }
       return cur;
     },
 
@@ -1155,7 +1175,10 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.shadowOffsetY = 14;
       ctx.fillStyle = "#EAE2D3";
       ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.shadowColor = "transparent";
       ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
 
       // Serif heading
       ctx.fillStyle = "#1C1917";

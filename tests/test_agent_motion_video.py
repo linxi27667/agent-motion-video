@@ -51,7 +51,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.5.0"
+    assert __version__ == "0.5.1"
     assert set(SUPPORTED_PALETTES) == {
         "obsidian",
         "paper",

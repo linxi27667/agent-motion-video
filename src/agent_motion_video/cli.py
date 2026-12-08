@@ -37,6 +37,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_init.add_argument("--dir", required=True, type=Path, help="Target project directory.")
     p_init.add_argument("--title", default="Code-Driven Product Demo", help="Project display title.")
+    p_init.add_argument(
+        "--theme",
+        choices=["cinema", "split"],
+        default="cinema",
+        help="Visual layout theme: 'cinema' (full-bleed dark + zero-box stroke subtitles) or 'split' (Swiss left white rail).",
+    )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing scaffold files.")
 
     # 3. beat-grid
@@ -67,12 +73,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # 5. mix-bgm
-    p_mix = sub.add_parser("mix-bgm", help="Mix narration audio/video with dynamic sidechain-ducked BGM.")
+    p_mix = sub.add_parser(
+        "mix-bgm", help="Mix narration audio/video with vocal-pocket EQ + dynamic sidechain-ducked BGM."
+    )
     p_mix.add_argument("--video", required=True, type=Path, help="Input MP4 video or voiceover WAV/MP3.")
     p_mix.add_argument("--bgm", required=True, type=Path, help="Input BGM WAV/MP3 file.")
     p_mix.add_argument("--out", required=True, type=Path, help="Output mixed MP4/WAV path.")
     p_mix.add_argument(
         "--under-voice-db", default=-18.0, type=float, help="Target BGM level under active speech."
+    )
+    p_mix.add_argument(
+        "--no-vocal-pocket",
+        action="store_true",
+        help="Disable the -6dB @ 1650Hz vocal-clarity EQ pocket on the BGM stem.",
     )
     p_mix.add_argument(
         "--voice-only-out", default=None, type=Path, help="Optional clean voice-only backup output."
@@ -93,6 +106,36 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["edge", "silent"],
         default="edge",
         help="TTS backend ('edge' for Microsoft neural voice, 'silent' for offline dry-run).",
+    )
+    p_render.add_argument(
+        "--sync-mode",
+        choices=["atomic", "scene"],
+        default=None,
+        help="Subtitle sync mode: 'atomic' (48kHz sample-locked per clause) or 'scene' (whole-scene beat snap).",
+    )
+    p_render.add_argument(
+        "--capture",
+        choices=["png", "jpeg"],
+        default=None,
+        help="Frame pipe format: 'png' (lossless RGB 4:4:4) or 'jpeg' (fast draft).",
+    )
+    p_render.add_argument(
+        "--supersample",
+        default=None,
+        type=float,
+        help="Device scale factor supersampling (e.g. 1.5 for 2880x1620 -> Lanczos 1080p).",
+    )
+    p_render.add_argument(
+        "--workers",
+        default=None,
+        type=int,
+        help="Parallel browser worker processes across scenes (e.g. 4 or 5).",
+    )
+    p_render.add_argument(
+        "--speed",
+        default=1.0,
+        type=float,
+        help="Optional post-mux A/V locked playback speed multiplier (e.g. 1.05).",
     )
     p_render.add_argument(
         "--voice-only-out", default=None, type=Path, help="Optional voice-only MP4 stem output."
@@ -125,7 +168,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "init":
-        result = scaffold_project(target_dir=args.dir, title=args.title, force=args.force)
+        result = scaffold_project(
+            target_dir=args.dir, title=args.title, theme=args.theme, force=args.force
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
@@ -161,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             bgm_media=args.bgm,
             out_media=args.out,
             bgm_under_voice_db=args.under_voice_db,
+            vocal_pocket_eq=not args.no_vocal_pocket,
             voice_only_out=args.voice_only_out,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -173,6 +219,11 @@ def main(argv: list[str] | None = None) -> int:
             fps_override=args.fps,
             no_bgm=args.no_bgm,
             tts_mode=args.tts_mode,
+            sync_mode=args.sync_mode,
+            capture=args.capture,
+            supersample=args.supersample,
+            workers=args.workers,
+            speed=args.speed,
             voice_only_out=args.voice_only_out,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))

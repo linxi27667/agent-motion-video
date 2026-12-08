@@ -4,96 +4,84 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-1677FF.svg)](pyproject.toml)
 
-**代码驱动的 30/60fps 产品演示视频自动剪辑与合成引擎**（Deterministic HTML5 Canvas + Headless Chromium/Edge + 播音级中文呼吸断句 TTS + Vibe-Coding 节拍对齐与侧链自动闪避混音）。
+**代码驱动的 30/60fps 产品演示视频自动剪辑与合成引擎**（Deterministic HTML5 Canvas + Headless Chromium/Edge + **无黑底方框 8.5px 外描边悬浮大字幕** + **原子级 48kHz 逐句零漂移对齐与中英混读去断续** + **1.65kHz 人声凹槽精混与 Vibe-Coding 侧链自动闪避**）。
 
-告别传统屏幕录制的鼠标抖动、加载转圈、字号模糊与音画错位——直接用声明式 `manifest.json` + 反 AI 腔 `studio.html` 画布，一条命令稳定直出 **1920x1080 30/60fps H.264 (`yuv420p`) + AAC (`192kbps`, `+faststart`)** 赛事路演与开源产品大片。
+告别传统屏幕录制的鼠标抖动、加载转圈、黑底字幕方框遮挡、红蓝细线发糊与音画错位——直接用声明式 `manifest.json` + 反 AI 腔 `studio.html` 画布，一条命令稳定直出 **1920x1080 30/60fps H.264 (`yuv420p`) + 48kHz/320kbps AAC (`+faststart`)** 赛事路演与开源产品大片。
 
 ---
 
-## 核心特性
+## 核心特性（v0.2.0）
 
-1. **零掉帧确定性逐帧步进（Frame-Exact Headless Stepping）**
-   - 通过 Playwright 驱动本机无头 Microsoft Edge / Google Chrome / Chromium，不依赖实时录屏时钟，逐帧调用 `window.renderSceneFrame(sceneKey, tLocal, subtitle, globalProgress)` 并通过 `image2pipe` 直喂 `imageio-ffmpeg` 编码器，100% 杜绝掉帧与画面撕裂。
-2. **播音级中英文呼吸断句与舒适语速（`narration.py`）**
-   - 自动保护 `1920x1080`、`30fps`、`H.264` 等技术标识符不被切断，将密集技术长句拆分为 **10–16 字自然呼吸短句**（舒适语速约 `3.8–4.2 字/秒`）。
-   - 默认接入微软 `edge-tts` 清爽自然男声 `zh-CN-YunxiNeural`（`+0%` 原生自然语速，避免变调失真，靠短句气口控制节奏），支持片头吸气留白（`lead_in_sec`）与句尾呼吸留白（`tail_pad_sec`），并提供 `--tts-mode silent` 离线无网构建模式。
-3. **Vibe-Coding 音乐节拍网格与零版权程序化极简电子 BGM（`beat_bgm.py`）**
-   - 内置经典 Vibe-Coding / `"We Never"` 极简电子黄金律动网格（**`1.0628s` 单拍 / `4.2512s` 四拍小节 / `0.092s` 起拍偏移**，亦支持任意自定义 `--bpm`），自动将每个章节转场吸附至节拍点。
-   - 纯 Python 标准库（`wave` + `array`）程序化合成双声道立体声极简电子背景乐（`Am7 -> Fmaj7 -> Cmaj7 -> G6` 低频脉冲 + 温暖小七和弦铺底 + 反拍律动 + 小节首拍泛音），**100% 零版权风险、零外部音频素材依赖**。
-   - 基于 FFmpeg `sidechaincompress` 实现**动态侧链自动闪避**：人声解说响起时 BGM 自动平滑压低至 **`-18 dB`** 不抢词，章节呼吸间隙自然回升约 `+5.5 dB`，首尾自动淡入淡出，并支持同步导出纯人声备份轨（`--voice-only-out`）。
-4. **反 AI 腔高清晰双栏画布与自动化抽帧门禁（`templates.py` + `audit.py`）**
-   - 开箱自带**左栏 630px 瑞士平面纯白（`#FFFFFF`）高清晰信息区 + 右栏 1290px ISA-101 精密工业深灰（`#0E1013`）动态画布**模板。
-   - 内置 `amv audit` 静态与动态双重门禁：自动拦截 Tailwind 霓虹深蓝底（`#0F172A` 背景）、粗左边框月牙条（`border-left >= 3px`）、蓝紫渐变、霓虹外发光与装饰性 Emoji，同时对成片自动抽帧检测黑帧、纯色坏帧与音视频编码流规格。
+1. **双视觉主题：全屏暗黑爆款主舞台（`--theme cinema` 默认）+ 瑞士纯白双栏（`--theme split`）**
+   - **`cinema` 全屏暗黑主题（默认）**：无左侧白栏干扰，全屏 `1920×1080` 暗黑精密主舞台 + 顶部悬浮 `STAGE` 标题与右上双巨幅等宽指标卡，配合**无黑底方框 `8.5px` 深色外描边悬浮大字幕（`paint-order: stroke fill`，笔画不缩水、底部画面零遮挡、支持 `.hl` 琥珀金与 `.hl-green` 翡翠绿关键词高亮）**。
+   - **`split` 瑞士编辑双栏主题**：左栏 `630px` `#FFFFFF` 瑞士平面规格区 + 右栏 `1290px` `#0E1013` ISA-101 精密视口，同样升级为无底框悬浮外描边字幕。
+2. **原子级 `48kHz PCM` 采样锁死与中英双语断续死区消除（`narration.py`）**
+   - **彻底归零累积音画漂移（`0.000s`）**：不再按整段字数估算切点；每条字幕 `clauses` 独立合成语音，按 `48kHz` 真实采样数将每个章节量化至整数视频帧，并在句间呼吸气口中点精确切换字幕。
+   - **纯 Python 句内死区收紧（`tighten_pcm_pauses_s16le`）**：自动识别并消除 `edge-tts`（`zh-CN-YunxiNeural`）在汉字切大写英文缩写（如 `很多` → `AI`、`原生` → `DRC`）时硬塞的 `250~300ms` 纯静音死区（经 `12ms` 余弦交叉淡化平滑收紧至 **`40ms`** 自然连读），并将短词逗号后的 `500~600ms` 拖沓停顿收紧至 **`140ms`** 舒适微气口。
+3. **无损 RGB `4:4:4 PNG` 超采样、多进程并行压制与黄金倍速（`renderer.py`）**
+   - 支持 `--capture png --supersample 1.5`（以 `2880×1620` 无损 PNG 管道捕获后经 `Lanczos` 缩回 `1080p CRF 15`），根除 `JPEG 4:2:0` 二次色度抽样导致的红色/蓝色细走线发糊。
+   - 支持 `--workers N` 多进程按章节并行启动无头浏览器渲染后无损拼接，以及 `--speed 1.05`（或 `tts.rate = "+8%"`）一键复刻短视频黄金紧凑节奏。
+4. **`1.65kHz -6dB` 人声凹槽 EQ + Vibe-Coding 节拍网格与侧链闪避（`beat_bgm.py`）**
+   - 内置纯 Python 零版权立体声 Vibe 极简电子乐（`1.0628s` 单拍 / `4.2512s` 四拍小节），同时支持混入外部配乐。
+   - 混音时自动在 BGM `1650Hz` 处挖出 **`-6dB` 人声清晰度凹槽** 并叠加 FFmpeg `sidechaincompress`（人声激活时压至 `-18dB`，章节气口柔和回升 `+5.5dB`），输出 `48kHz / 320kbps` 清澈母带。
+5. **反 AI 腔视觉与抽帧质量门禁（`audit.py`）**
+   - `amv audit` 自动扫描 HTML 拦截 `#0F172A` 霓虹深蓝底、`border-left >= 3px` 月牙条、蓝紫渐变、霓虹外发光与 Emoji，并对成片执行多时间点 PPM 抽帧亮度/方差检测拦截黑帧坏帧。
 
 ---
 
 ## 系统架构
 
 ```text
-manifest.json (章节文案 / 指标 / 节拍参数)
+manifest.json (章节 clauses[tts + sub] / 指标 / 渲染与配乐参数)
    │
-   ├─► [1. narration.py]  10-16字呼吸断句 -> edge-tts (Yunxi +0%) -> 句首句尾呼吸留白
+   ├─► [1. narration.py]  逐句原子合成 (Yunxi +8%/+0%) -> 48kHz 中英死区收紧 (40ms/140ms) -> 帧级采样对齐
    │
-   ├─► [2. beat_bgm.py]   1.0628s 节拍吸附 -> 纯Python合成 Vibe BGM -> FFmpeg sidechaincompress (-18dB 闪避)
+   ├─► [2. beat_bgm.py]   纯Python合成或外部 BGM -> 1.65kHz -6dB 人声凹槽 EQ -> sidechaincompress (-18dB)
    │
-   ├─► [3. renderer.py]   Headless Edge/Chrome (1920x1080) 逐帧调用 renderSceneFrame(tLocal)
-   │                      └─► JPEG image2pipe -> libx264 (yuv420p, CRF 19) + AAC 192k (+faststart)
+   ├─► [3. renderer.py]   单进程 / 多进程 (--workers N) 无头 Edge/Chrome 逐帧驱动 renderSceneFrame(...)
+   │                      └─► PNG 4:4:4 超采样 Lanczos (CRF 15) / 快速 JPEG -> H.264 + 48kHz 320k AAC
    │
-   └─► [4. audit.py]      HTML 反 AI 腔规范扫描 + 成片多时间点 PPM 抽帧亮度/方差门禁校验
+   └─► [4. audit.py]      HTML 反 AI 腔 7 项红线扫描 + 成片 PPM 抽帧亮度均值/标准差与流规格终验
 ```
 
 ---
 
 ## 快速上手（Quickstart）
 
-### 1. 安装
-
-推荐使用 `uv`（Python `>= 3.11`，自带 `imageio-ffmpeg` 静态编码器，无需手动配置系统 FFmpeg PATH）：
+### 1. 安装与环境检测
 
 ```bash
 git clone https://github.com/linxi27667/agent-motion-video.git
 cd agent-motion-video
 uv sync --dev
-```
-
-检查本机 Python、FFmpeg、无头浏览器（Edge / Chrome）与中文字体就绪状态：
-
-```bash
 uv run amv detect
 ```
 
-### 2. 一键初始化演示工程并渲染成片
+### 2. 一键初始化全屏暗黑无框字幕工程并渲染成片
 
 ```bash
-# 生成包含 3 个章节的 manifest.json 与反 AI 腔双栏画布 studio.html
-uv run amv init --dir ./my_demo --title "My Open-Source Engine"
+# 生成默认全屏暗黑主题 (cinema) + 无黑底方框 8.5px 外描边悬浮字幕工程（如需纯白左栏双栏可加 --theme split）
+uv run amv init --dir ./my_demo --title "My Open-Source Engine" --theme cinema
 
-# 一键合成 TTS 解说 + Vibe 卡点电子 BGM + 1080p 30fps 成片（并保留纯人声备份）
+# 一键合成原子级零漂移解说 + 人声凹槽闪避 BGM + 1.5x 无损 PNG 超采样 1080p30fps 成片
 uv run amv render \
   --manifest ./my_demo/manifest.json \
   --out ./my_demo/product_film.mp4 \
+  --capture png \
+  --supersample 1.5 \
+  --workers 3 \
   --voice-only-out ./my_demo/product_film_voice_only.mp4
 
 # 运行反 AI 腔 HTML 审计与成片抽帧质量门禁
 uv run amv audit --video ./my_demo/product_film.mp4 --html ./my_demo/studio.html
 ```
 
-> 离线无网环境或 CI 快速冒烟测试可加 `--tts-mode silent`，按舒适阅读语速自动估算各章节时长并对齐节拍网格。
+> 离线无网或 CI 冒烟测试可加 `--tts-mode silent --capture jpeg --supersample 1.0`。
 
----
-
-## Vibe-Coding 节拍网格与外部视频自动闪避混音
-
-除了从头渲染画布视频，`amv` 还可作为独立的 **Vibe-Coding 配乐合成器与智能侧链混音器** 为任意已有录屏或配音视频加配乐：
+### 3. 为已有配音视频补加人声凹槽 + 动态侧链闪避配乐
 
 ```bash
-# 1. 计算 60 秒视频的 1.0628s 黄金节拍点与 4.2512s 小节时间表
-uv run amv beat-grid --duration 60 --beat-sec 1.0628 --offset-sec 0.092
-
-# 2. 纯 Python 合成 65 秒零版权 Vibe-Coding 极简电子立体声 BGM
-uv run amv synth-bgm --out ./vibe_bgm.wav --duration 65 --beat-sec 1.0628
-
-# 3. 为任意已有解说视频混入自动侧链闪避 BGM（人声下自动压至 -18dB，无损复制视频流）
+uv run amv synth-bgm --out ./vibe_bgm.wav --duration 95 --beat-sec 1.0628
 uv run amv mix-bgm \
   --video ./voice_video.mp4 \
   --bgm ./vibe_bgm.wav \
@@ -104,31 +92,16 @@ uv run amv mix-bgm \
 
 ---
 
-## 反 AI 腔高清晰视频视觉规范（Anti-AI-Slop Rules）
-
-工程内置的 `studio.html` 与 `amv audit --html` 严格执行以下 6 条高信噪比视觉红线：
-
-| 维度 | 强制标准 | 严禁出现的 AI 腔特征 |
-| :--- | :--- | :--- |
-| **左栏规格区** | 瑞士平面纯白 `#FFFFFF` + `1px solid #E5E7EB` 细线网格 | Tailwind `#0F172A` 深蓝霓虹底、毛玻璃发光卡片 |
-| **右栏主舞台** | ISA-101 精密仪器中性深灰 `#0E1013` + `#15181D` 顶栏 | 蓝紫粉斜向渐变背景、满屏大面积刺眼荧光色 |
-| **强调色控制** | 全局单一主功能色 `#1677FF` + 语义绿 `#059669` / 琥珀 `#D97706` | 彩虹渐变字、超过 2 种竞争高饱和装饰色 |
-| **边框与卡片** | `1px` 极细分割线，`2x2` 紧凑指标矩阵 | `border-left: 4px solid` 粗左边框月牙引用条 |
-| **数字与排版** | 全局开启 `font-variant-numeric: tabular-nums` 等宽数字 | 动态帧计数时数字宽度跳动、装饰性 Emoji 图标轰炸 |
-| **帧步进契约** | 纯函数 `window.renderSceneFrame(sceneKey, tLocal, sub, gp)` | 依赖 `setInterval` / `requestAnimationFrame` 不可复现实验时钟 |
-
----
-
 ## CLI 命令参考
 
 | 子命令 | 核心参数 | 用途说明 |
 | :--- | :--- | :--- |
 | `amv detect` | 无 | 检测 Python、内置 FFmpeg、Edge/Chrome 路径与中文字体 |
-| `amv init` | `--dir <dir> [--title <name>] [--force]` | 生成可直接渲染的 `manifest.json` 与 `studio.html` 脚手架 |
+| `amv init` | `--dir <dir> [--theme cinema\|split] [--title <name>] [--force]` | 生成 `manifest.json` 与无框描边字幕 `studio.html` 脚手架 |
 | `amv beat-grid` | `--duration <sec> [--beat-sec 1.0628] [--bpm <n>]` | 输出精确到毫秒的节拍点（Beats）与小节首拍（Bars）JSON |
 | `amv synth-bgm` | `--out <wav> [--duration 30] [--beat-sec 1.0628]` | 纯 Python 生成零版权立体声 Vibe 极简电子背景乐 `.wav` |
-| `amv mix-bgm` | `--video <in> --bgm <bgm> --out <out> [--under-voice-db -18]` | 对任意音视频执行 FFmpeg 动态侧链压缩闪避混音与淡入淡出 |
-| `amv render` | `--manifest <json> --out <mp4> [--fps 30] [--tts-mode edge\|silent]` | 无头浏览器逐帧驱动 Canvas 合成 1080p H.264/AAC 成片 |
+| `amv mix-bgm` | `--video <in> --bgm <bgm> --out <out> [--no-vocal-pocket]` | 执行 `1.65kHz -6dB` 人声凹槽 EQ + FFmpeg 动态侧链闪避混音 |
+| `amv render` | `--manifest <json> --out <mp4> [--capture png\|jpeg] [--supersample 1.5] [--workers N] [--speed 1.05]` | 原子级 `48kHz` 对齐与无头浏览器逐帧合成 H.264/AAC 成片 |
 | `amv audit` | `[--video <mp4>] [--html <html>] [--samples 4]` | 校验成片流规格、抽帧排查黑帧坏帧，并扫描 HTML 反 AI 腔违规项 |
 
 ---

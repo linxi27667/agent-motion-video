@@ -1,7 +1,15 @@
-"""Deterministic frame-exact Headless Edge/Chrome/Chromium + HTML5 Canvas video renderer."""
+"""Deterministic frame-exact Headless Edge/Chrome/Chromium + HTML5 Canvas video renderer.
+
+Supports:
+  - Sample-accurate 1:1 atomic clause TTS sync (48kHz PCM + bilingual CJK-English pause tightening)
+  - Lossless RGB 4:4:4 PNG supersampling (e.g. 1.5x -> Lanczos 1080p) as well as fast JPEG pipe mode
+  - Multi-process parallel per-scene chunk rendering (`workers > 1`)
+  - Optional post-mux playback speed multiplier (`speed`, e.g. 1.05x brisk short-video pace)
+"""
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import os
 import platform
@@ -25,10 +33,14 @@ from .beat_bgm import (
 )
 from .narration import (
     DEFAULT_RATE,
+    DEFAULT_SAMPLE_RATE,
     DEFAULT_VOICE,
+    AtomicClauseSpec,
+    build_atomic_scene_timeline,
     concat_wav_clips,
     estimate_speaking_duration,
     group_subtitles,
+    normalize_scene_clauses,
     pad_audio_clip_to_wav,
     probe_media_duration,
     synthesize_tts_mp3,
@@ -43,6 +55,7 @@ class SceneConfig:
     key: str
     narration: str
     subtitles: list[str] = field(default_factory=list)
+    clauses: list[AtomicClauseSpec] = field(default_factory=list)
     duration_sec: float | None = None
 
 
@@ -134,13 +147,193 @@ def detect_environment() -> dict:
     }
 
 
+def _resolve_cue_at(cues: list[tuple[float, float, str]], t_sec: float) -> tuple[str, float]:
+    """Return (sub_html, cue_elapsed_sec) for timestamp t_sec within a stage."""
+    for cs, ce, sh in cues:
+        if cs <= t_sec < ce:
+            return sh, max(0.0, t_sec - cs)
+    last_cs, _, last_sh = cues[-1]
+    return last_sh, max(0.0, t_sec - last_cs)
+
+
+def _render_stage_chunk_worker(task: dict) -> str:
+    """Standalone worker process that renders a single stage chunk MP4."""
+    ffmpeg_exe = task["ffmpeg_exe"]
+    browser_exe = task["browser_exe"]
+    studio_html = Path(task["studio_html"])
+    project_dir = Path(task["project_dir"])
+    manifest = task["manifest"]
+    plan = task["plan"]
+    total_frames = task["total_frames"]
+    width = task["width"]
+    height = task["height"]
+    fps = task["fps"]
+    capture = task["capture"]
+    supersample = task["supersample"]
+    jpeg_quality = task["jpeg_quality"]
+    crf = task["crf"]
+    chunk_mp4 = Path(task["chunk_mp4"])
+
+    vcodec_in = "png" if capture == "png" else "mjpeg"
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        vcodec_in,
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+    ]
+    if abs(supersample - 1.0) > 1e-3:
+        cmd.extend(["-vf", f"scale={width}:{height}:flags=lanczos+accurate_rnd"])
+    cmd.extend(
+        [
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            str(crf),
+            "-pix_fmt",
+            "yuv420p",
+            str(chunk_mp4),
+        ]
+    )
+
+    launch_args = ["--hide-scrollbars", "--mute-audio"]
+    if platform.system() == "Linux":
+        launch_args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+
+    film_id = manifest.get("film_id")
+    sk = plan["scene_key"]
+    n_frames = plan["n_frames"]
+    start_f = plan["start_frame"]
+    cues = plan["cues"]
+
+    with sync_playwright() as pw_ctx:
+        launch_kwargs: dict = {"headless": True, "args": launch_args}
+        if browser_exe:
+            launch_kwargs["executable_path"] = browser_exe
+        browser = pw_ctx.chromium.launch(**launch_kwargs)
+        page = browser.new_page(
+            viewport={"width": width, "height": height},
+            device_scale_factor=supersample,
+        )
+        page.goto(studio_html.as_uri(), wait_until="load")
+        page.evaluate(
+            "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",
+            manifest,
+        )
+        init_json_rel = manifest.get("init_data_json")
+        if init_json_rel:
+            payload = json.loads((project_dir / init_json_rel).read_text(encoding="utf-8"))
+            hook = manifest.get("init_hook", "initBoards")
+            page.evaluate(
+                "([fn, data]) => { if (typeof window[fn] === 'function') window[fn](data); }",
+                [hook, payload],
+            )
+
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+        )
+        assert proc.stdin is not None
+        try:
+            for f_idx in range(n_frames):
+                t_sec = f_idx / fps
+                t_local = f_idx / max(1, n_frames - 1)
+                gp = (start_f + f_idx) / max(1, total_frames - 1)
+                sub_html, cue_elapsed = _resolve_cue_at(cues, t_sec)
+                if film_id:
+                    page.evaluate(
+                        "([fid, sk, t, sub, gp, ce]) => window.renderSceneFrame(fid, sk, t, sub, gp, ce)",
+                        [film_id, sk, t_local, sub_html, gp, cue_elapsed],
+                    )
+                else:
+                    page.evaluate(
+                        "([sk, t, sub, gp, ce]) => window.renderSceneFrame(sk, t, sub, gp, ce)",
+                        [sk, t_local, sub_html, gp, cue_elapsed],
+                    )
+                if capture == "png":
+                    frame_bytes = page.screenshot(type="png")
+                else:
+                    frame_bytes = page.screenshot(type="jpeg", quality=jpeg_quality)
+                proc.stdin.write(frame_bytes)
+        finally:
+            proc.stdin.close()
+
+        stderr_bytes = proc.stderr.read() if proc.stderr else b""
+        rc = proc.wait()
+        browser.close()
+        if rc != 0:
+            err_tail = stderr_bytes.decode("utf-8", errors="replace")[-600:]
+            raise RuntimeError(f"Chunk {sk} ffmpeg exited with {rc}: {err_tail}")
+
+    return str(chunk_mp4)
+
+
+def _apply_playback_speed(
+    in_mp4: Path,
+    out_mp4: Path,
+    speed: float,
+    fps: int,
+    crf: int,
+    sample_rate: int,
+    ffmpeg_exe: str,
+) -> None:
+    """Apply exact A/V locked playback speed (e.g. 1.05x brisk short-video pace)."""
+    if speed <= 0.5 or speed > 2.0:
+        raise ValueError(f"speed must be between 0.5 and 2.0, got {speed}")
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(in_mp4),
+            "-filter_complex",
+            f"[0:v]setpts=PTS/{speed:.6f},fps={fps}[v];[0:a]atempo={speed:.6f}[a]",
+            "-map",
+            "[v]",
+            "-map",
+            "[a]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            str(crf),
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "320k",
+            "-ar",
+            str(sample_rate),
+            "-movflags",
+            "+faststart",
+            str(out_mp4),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def render_project(
     manifest_path: Path,
     out_mp4: Path,
     fps_override: int | None = None,
     no_bgm: bool = False,
     tts_mode: str = "edge",
-    jpeg_quality: int = 93,
+    sync_mode: str | None = None,
+    capture: str | None = None,
+    supersample: float | None = None,
+    workers: int | None = None,
+    speed: float = 1.0,
+    jpeg_quality: int = 94,
     voice_only_out: Path | None = None,
     work_dir: Path | None = None,
 ) -> dict:
@@ -159,13 +352,29 @@ def render_project(
     width = int(manifest.get("width", 1920))
     height = int(manifest.get("height", 1080))
     fps = int(fps_override or manifest.get("fps", 30))
-    film_id = manifest.get("film_id")
+
+    render_cfg = manifest.get("render", {})
+    effective_sync = sync_mode or manifest.get("sync_mode", "atomic")
+    if effective_sync not in {"atomic", "scene"}:
+        raise ValueError(f"Unsupported sync_mode: {effective_sync}")
+
+    effective_capture = (capture or render_cfg.get("capture", "jpeg")).lower()
+    if effective_capture not in {"png", "jpeg"}:
+        raise ValueError(f"Unsupported capture format: {effective_capture}")
+
+    effective_ss = float(supersample if supersample is not None else render_cfg.get("supersample", 1.0))
+    if effective_ss < 1.0 or effective_ss > 3.0:
+        raise ValueError(f"supersample must be in [1.0, 3.0], got {effective_ss}")
+
+    crf = int(render_cfg.get("crf", 15 if effective_capture == "png" else 18))
+    effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
+    effective_speed = float(speed if speed != 1.0 else render_cfg.get("speed", 1.0))
 
     tts_cfg = manifest.get("tts", {})
     voice = tts_cfg.get("voice", DEFAULT_VOICE)
     rate = tts_cfg.get("rate", DEFAULT_RATE)
-    lead_in_sec = float(tts_cfg.get("lead_in_sec", 0.16))
-    tail_pad_sec = float(tts_cfg.get("tail_pad_sec", 0.42))
+    lead_in_sec = float(tts_cfg.get("lead_in_sec", 0.20))
+    tail_pad_sec = float(tts_cfg.get("tail_pad_sec", 0.46))
 
     bgm_cfg = manifest.get("bgm", {})
     bgm_enabled = bool(bgm_cfg.get("enabled", True)) and not no_bgm
@@ -173,6 +382,7 @@ def render_project(
     offset_sec = float(bgm_cfg.get("offset_sec", DEFAULT_BEAT_OFFSET_SEC))
     under_voice_db = float(bgm_cfg.get("under_voice_db", -18.0))
     breather_lift_db = float(bgm_cfg.get("breather_lift_db", 5.5))
+    vocal_pocket_eq = bool(bgm_cfg.get("vocal_pocket_eq", True))
 
     raw_scenes = manifest.get("scenes", [])
     if not raw_scenes:
@@ -182,11 +392,17 @@ def render_project(
     for item in raw_scenes:
         narration_text = item.get("narration", "").strip()
         subs = item.get("subtitles") or group_subtitles(narration_text)
+        clause_specs = normalize_scene_clauses(
+            narration=narration_text,
+            subtitles=item.get("subtitles"),
+            clauses=item.get("clauses"),
+        )
         scenes.append(
             SceneConfig(
                 key=item["key"],
                 narration=narration_text,
                 subtitles=subs,
+                clauses=clause_specs,
                 duration_sec=float(item["duration_sec"]) if item.get("duration_sec") is not None else None,
             )
         )
@@ -197,68 +413,101 @@ def render_project(
     scratch.mkdir(parents=True, exist_ok=True)
 
     try:
-        # Step 1: Synthesize per-scene raw voice clips BEFORE launching sync_playwright
-        raw_clips: list[Path] = []
-        speech_durs: list[float] = []
-        for idx, sc in enumerate(scenes):
-            if tts_mode == "silent":
-                est_dur = sc.duration_sec or estimate_speaking_duration(
-                    sc.narration,
-                    lead_in_sec=0.0,
-                    tail_pad_sec=0.0,
-                )
-                clip = write_silent_wav(
-                    scratch / f"raw_{idx:02d}_{sc.key}.wav", duration_sec=max(0.4, est_dur)
-                )
-                dur = max(0.4, est_dur)
-            elif tts_mode == "edge":
-                clip = synthesize_tts_mp3(
-                    text=sc.narration,
-                    out_mp3=scratch / f"raw_{idx:02d}_{sc.key}.mp3",
-                    voice=voice,
-                    rate=rate,
-                    auto_pace=True,
-                )
-                dur = probe_media_duration(clip, ffmpeg_exe=ffmpeg_exe)
-            else:
-                raise ValueError(f"Unsupported tts_mode: {tts_mode} (expected 'edge' or 'silent')")
-            raw_clips.append(clip)
-            speech_durs.append(dur)
-
-        # Step 2: Snap scene durations onto Vibe-Coding beat grid (or natural breath padding)
-        base_durs = [
-            max(sc.duration_sec or 0.0, lead_in_sec + raw_d)
-            for sc, raw_d in zip(scenes, speech_durs, strict=True)
-        ]
-        if bgm_enabled:
-            snapped_info = snap_scene_timeline(
-                base_durs,
-                beat_sec=beat_sec,
-                offset_sec=offset_sec,
-                min_tail_sec=tail_pad_sec,
-            )
-            scene_durations = [row["snapped_duration_sec"] for row in snapped_info]
-        else:
-            scene_durations = [round(d + tail_pad_sec, 4) for d in base_durs]
-
-        padded_wavs: list[Path] = []
-        for idx, (clip, target_dur) in enumerate(zip(raw_clips, scene_durations, strict=True)):
-            pw, _ = pad_audio_clip_to_wav(
-                src_audio=clip,
-                out_wav=scratch / f"padded_{idx:02d}.wav",
-                target_duration_sec=target_dur,
-                lead_in_sec=0.0 if tts_mode == "silent" else lead_in_sec,
-                tail_pad_sec=0.0,
+        sample_rate = DEFAULT_SAMPLE_RATE
+        if effective_sync == "atomic":
+            # Step 1A: Sample-accurate 1:1 atomic clause synthesis + bilingual pause tightening
+            voice_master_wav, stage_plans, total_dur = build_atomic_scene_timeline(
+                scenes_clauses=[(sc.key, sc.clauses, sc.duration_sec) for sc in scenes],
+                work_dir=scratch / "atomic_audio",
+                fps=fps,
+                tts_mode=tts_mode,
+                voice=voice,
+                rate=rate,
+                sample_rate=sample_rate,
+                stage_pre_sec=0.05 if tts_mode == "silent" else lead_in_sec,
+                stage_post_sec=0.10 if tts_mode == "silent" else tail_pad_sec,
                 ffmpeg_exe=ffmpeg_exe,
             )
-            padded_wavs.append(pw)
+        else:
+            # Step 1B: Legacy whole-scene TTS + beat-grid scene snapping
+            raw_clips: list[Path] = []
+            speech_durs: list[float] = []
+            for idx, sc in enumerate(scenes):
+                if tts_mode == "silent":
+                    est_dur = sc.duration_sec or estimate_speaking_duration(
+                        sc.narration, lead_in_sec=0.0, tail_pad_sec=0.0
+                    )
+                    clip = write_silent_wav(
+                        scratch / f"raw_{idx:02d}_{sc.key}.wav",
+                        duration_sec=max(0.4, est_dur),
+                        sample_rate=sample_rate,
+                    )
+                    dur = max(0.4, est_dur)
+                elif tts_mode == "edge":
+                    clip = synthesize_tts_mp3(
+                        text=sc.narration,
+                        out_mp3=scratch / f"raw_{idx:02d}_{sc.key}.mp3",
+                        voice=voice,
+                        rate=rate,
+                        auto_pace=True,
+                    )
+                    dur = probe_media_duration(clip, ffmpeg_exe=ffmpeg_exe)
+                else:
+                    raise ValueError(f"Unsupported tts_mode: {tts_mode} (expected 'edge' or 'silent')")
+                raw_clips.append(clip)
+                speech_durs.append(dur)
 
-        voice_master_wav = concat_wav_clips(
-            padded_wavs, scratch / "voice_master.wav", ffmpeg_exe=ffmpeg_exe
-        )
-        total_dur = sum(scene_durations)
+            base_durs = [
+                max(sc.duration_sec or 0.0, lead_in_sec + raw_d)
+                for sc, raw_d in zip(scenes, speech_durs, strict=True)
+            ]
+            if bgm_enabled:
+                snapped_info = snap_scene_timeline(
+                    base_durs, beat_sec=beat_sec, offset_sec=offset_sec, min_tail_sec=tail_pad_sec
+                )
+                scene_durations = [row["snapped_duration_sec"] for row in snapped_info]
+            else:
+                scene_durations = [round(d + tail_pad_sec, 4) for d in base_durs]
 
-        # Step 3: Optional procedural Vibe-Coding BGM synthesis & dynamic sidechain ducking
+            padded_wavs: list[Path] = []
+            stage_plans = []
+            start_frame = 0
+            for idx, (sc, clip, target_dur) in enumerate(
+                zip(scenes, raw_clips, scene_durations, strict=True)
+            ):
+                n_frames = max(1, int(round(target_dur * fps)))
+                exact_dur = n_frames / fps
+                pw, _ = pad_audio_clip_to_wav(
+                    src_audio=clip,
+                    out_wav=scratch / f"padded_{idx:02d}.wav",
+                    target_duration_sec=exact_dur,
+                    lead_in_sec=0.0 if tts_mode == "silent" else lead_in_sec,
+                    tail_pad_sec=0.0,
+                    sample_rate=sample_rate,
+                    ffmpeg_exe=ffmpeg_exe,
+                )
+                padded_wavs.append(pw)
+                subs = sc.subtitles or [sc.narration]
+                step_s = exact_dur / max(1, len(subs))
+                cues = [(i * step_s, (i + 1) * step_s + 0.1, s) for i, s in enumerate(subs)]
+                stage_plans.append(
+                    {
+                        "stage_idx": idx,
+                        "scene_key": sc.key,
+                        "n_frames": n_frames,
+                        "stage_sec": exact_dur,
+                        "start_frame": start_frame,
+                        "cues": cues,
+                    }
+                )
+                start_frame += n_frames
+
+            voice_master_wav = concat_wav_clips(
+                padded_wavs, scratch / "voice_master.wav", ffmpeg_exe=ffmpeg_exe
+            )
+            total_dur = sum(p["stage_sec"] for p in stage_plans)
+
+        # Step 2: Procedural or custom BGM synthesis + 1650Hz vocal-pocket EQ + sidechain ducking
         if bgm_enabled:
             custom_bgm = bgm_cfg.get("file")
             if custom_bgm:
@@ -269,6 +518,7 @@ def render_project(
                     duration_sec=total_dur + 1.5,
                     beat_sec=beat_sec,
                     offset_sec=offset_sec,
+                    sample_rate=sample_rate,
                 )
             master_audio_wav = scratch / "master_mixed.wav"
             mix_narration_and_bgm(
@@ -277,117 +527,113 @@ def render_project(
                 out_media=master_audio_wav,
                 bgm_under_voice_db=under_voice_db,
                 bgm_breather_lift_db=breather_lift_db,
+                vocal_pocket_eq=vocal_pocket_eq,
+                sample_rate=sample_rate,
                 ffmpeg_exe=ffmpeg_exe,
             )
         else:
             master_audio_wav = voice_master_wav
 
-        # Step 4: Deterministic frame-exact headless browser stepping into H.264/AAC MP4
+        # Step 3: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
         browser_exe = detect_browser_executable()
-        launch_args = ["--hide-scrollbars", "--mute-audio"]
-        if platform.system() == "Linux":
-            launch_args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+        total_frames = sum(p["n_frames"] for p in stage_plans)
+        chunk_dir = scratch / "video_chunks"
+        chunk_dir.mkdir(parents=True, exist_ok=True)
 
-        cmd = [
-            ffmpeg_exe,
-            "-y",
-            "-f",
-            "image2pipe",
-            "-vcodec",
-            "mjpeg",
-            "-r",
-            str(fps),
-            "-i",
-            "-",
-            "-i",
-            str(master_audio_wav),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "19",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-shortest",
-            "-movflags",
-            "+faststart",
-            str(out_mp4),
+        worker_tasks = [
+            {
+                "ffmpeg_exe": ffmpeg_exe,
+                "browser_exe": browser_exe,
+                "studio_html": str(studio_html),
+                "project_dir": str(project_dir),
+                "manifest": manifest,
+                "plan": plan,
+                "total_frames": total_frames,
+                "width": width,
+                "height": height,
+                "fps": fps,
+                "capture": effective_capture,
+                "supersample": effective_ss,
+                "jpeg_quality": jpeg_quality,
+                "crf": crf,
+                "chunk_mp4": str(chunk_dir / f"chunk_{plan['stage_idx']:02d}_{plan['scene_key']}.mp4"),
+            }
+            for plan in stage_plans
         ]
 
-        total_frames = 0
-        with sync_playwright() as pw_ctx:
-            launch_kwargs: dict = {"headless": True, "args": launch_args}
-            if browser_exe:
-                launch_kwargs["executable_path"] = browser_exe
-            browser = pw_ctx.chromium.launch(**launch_kwargs)
-            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
-            page.goto(studio_html.as_uri(), wait_until="load")
+        max_w = max(1, min(effective_workers, len(worker_tasks)))
+        if max_w > 1:
+            with concurrent.futures.ProcessPoolExecutor(max_workers=max_w) as pool:
+                chunk_paths = list(pool.map(_render_stage_chunk_worker, worker_tasks))
+        else:
+            chunk_paths = [_render_stage_chunk_worker(t) for t in worker_tasks]
 
-            page.evaluate(
-                "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",
-                manifest,
+        concat_txt = chunk_dir / "chunks.concat.txt"
+        concat_txt.write_text(
+            "\n".join(f"file '{Path(cp).resolve().as_posix()}'" for cp in chunk_paths),
+            encoding="utf-8",
+        )
+
+        mux_target = scratch / "pre_speed_mux.mp4" if abs(effective_speed - 1.0) > 1e-3 else out_mp4
+        subprocess.run(
+            [
+                ffmpeg_exe,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_txt),
+                "-i",
+                str(master_audio_wav),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "320k",
+                "-ar",
+                str(sample_rate),
+                "-shortest",
+                "-movflags",
+                "+faststart",
+                str(mux_target),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        if abs(effective_speed - 1.0) > 1e-3:
+            _apply_playback_speed(
+                in_mp4=mux_target,
+                out_mp4=out_mp4,
+                speed=effective_speed,
+                fps=fps,
+                crf=crf,
+                sample_rate=sample_rate,
+                ffmpeg_exe=ffmpeg_exe,
             )
-            init_json_rel = manifest.get("init_data_json")
-            if init_json_rel:
-                payload = json.loads((project_dir / init_json_rel).read_text(encoding="utf-8"))
-                hook = manifest.get("init_hook", "initBoards")
-                page.evaluate(
-                    "([fn, data]) => { if (typeof window[fn] === 'function') window[fn](data); }",
-                    [hook, payload],
-                )
-
-            proc = subprocess.Popen(
-                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
-            )
-            assert proc.stdin is not None
-
-            elapsed = 0.0
-            try:
-                for sc, dur in zip(scenes, scene_durations, strict=True):
-                    n_frames = max(1, int(round(dur * fps)))
-                    subs = sc.subtitles or [sc.narration]
-                    for f_idx in range(n_frames):
-                        t_local = f_idx / max(1, n_frames - 1)
-                        global_prog = (elapsed + f_idx / fps) / max(0.1, total_dur)
-                        s_idx = min(len(subs) - 1, int(t_local * len(subs)))
-                        if film_id:
-                            page.evaluate(
-                                "([fid, sk, t, sub, gp]) => window.renderSceneFrame(fid, sk, t, sub, gp)",
-                                [film_id, sc.key, t_local, subs[s_idx], global_prog],
-                            )
-                        else:
-                            page.evaluate(
-                                "([sk, t, sub, gp]) => window.renderSceneFrame(sk, t, sub, gp)",
-                                [sc.key, t_local, subs[s_idx], global_prog],
-                            )
-                        jpg = page.screenshot(type="jpeg", quality=jpeg_quality)
-                        proc.stdin.write(jpg)
-                        total_frames += 1
-                    elapsed += dur
-            finally:
-                proc.stdin.close()
-
-            stderr_bytes = proc.stderr.read() if proc.stderr else b""
-            rc = proc.wait()
-            browser.close()
-            if rc != 0:
-                err_tail = stderr_bytes.decode("utf-8", errors="replace")[-600:]
-                raise RuntimeError(f"ffmpeg exited with code {rc}: {err_tail}")
 
         if voice_only_out is not None:
             vo_target = Path(voice_only_out).resolve()
             vo_target.parent.mkdir(parents=True, exist_ok=True)
+            vo_mux = scratch / "pre_speed_vo.mp4" if abs(effective_speed - 1.0) > 1e-3 else vo_target
             subprocess.run(
                 [
                     ffmpeg_exe,
                     "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
                     "-i",
-                    str(out_mp4),
+                    str(concat_txt),
                     "-i",
                     str(voice_master_wav),
                     "-map",
@@ -399,25 +645,43 @@ def render_project(
                     "-c:a",
                     "aac",
                     "-b:a",
-                    "192k",
+                    "320k",
+                    "-ar",
+                    str(sample_rate),
                     "-shortest",
                     "-movflags",
                     "+faststart",
-                    str(vo_target),
+                    str(vo_mux),
                 ],
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            if abs(effective_speed - 1.0) > 1e-3:
+                _apply_playback_speed(
+                    in_mp4=vo_mux,
+                    out_mp4=vo_target,
+                    speed=effective_speed,
+                    fps=fps,
+                    crf=crf,
+                    sample_rate=sample_rate,
+                    ffmpeg_exe=ffmpeg_exe,
+                )
 
+        final_dur = round(total_dur / effective_speed, 2)
         return {
             "out_mp4": str(out_mp4),
             "voice_only_out": str(voice_only_out) if voice_only_out else None,
-            "duration_sec": round(total_dur, 2),
-            "frames": total_frames,
+            "duration_sec": final_dur,
+            "frames": int(round(total_frames / effective_speed)),
             "fps": fps,
             "width": width,
             "height": height,
+            "sync_mode": effective_sync,
+            "capture": effective_capture,
+            "supersample": effective_ss,
+            "workers": max_w,
+            "speed": effective_speed,
             "bgm_enabled": bgm_enabled,
             "tts_mode": tts_mode,
             "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 3),

@@ -304,13 +304,17 @@ def mix_narration_and_bgm(
     bgm_breather_lift_db: float = 5.5,
     fade_in_sec: float = 0.8,
     fade_out_sec: float = 1.8,
+    vocal_pocket_eq: bool = True,
+    sample_rate: int = 48000,
+    audio_bitrate: str = "320k",
     voice_only_out: Path | None = None,
     ffmpeg_exe: str | None = None,
 ) -> dict:
-    """Mix voiceover (audio or MP4 video) with BGM using ffmpeg dynamic sidechain ducking.
+    """Mix voiceover (audio or MP4 video) with BGM using vocal-pocket EQ + dynamic sidechain ducking.
 
-    During active voiceover, sidechain compression ducks the BGM bed around `bgm_under_voice_db`
-    (default ~ -18 dB) while letting the BGM lift gently by `bgm_breather_lift_db` between chapters.
+    Carves an optional -6 dB vocal-clarity pocket around 1650 Hz in the BGM track so background
+    synths/tracks never mask human speech diction, while sidechain compression ducks the BGM bed
+    around `bgm_under_voice_db` (default ~ -18 dB) under active speech.
     """
     exe = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
     source_media = Path(source_media)
@@ -329,23 +333,23 @@ def mix_narration_and_bgm(
         shutil.copy2(source_media, vo_path)
 
     dur = probe_media_duration(source_media, ffmpeg_exe=exe)
-    # Idle BGM sits slightly warmer (e.g. -12.5 dB), then sidechaincompress ducks it to ~ -18 dB under speech
     idle_db = bgm_under_voice_db + max(0.0, bgm_breather_lift_db)
     idle_linear = 10.0 ** (idle_db / 20.0)
     fi = min(fade_in_sec, dur * 0.35)
     fo = min(fade_out_sec, dur * 0.35)
     fo_start = max(0.0, dur - fo)
+    eq_clause = "equalizer=f=1650:t=q:w=1.0:g=-6.0," if vocal_pocket_eq else ""
 
     filter_complex = (
-        f"[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[vo_main][vo_sc];"
-        f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,"
+        f"[0:a]aformat=sample_rates={sample_rate}:channel_layouts=stereo,asplit=2[vo_main][vo_sc];"
+        f"[1:a]aformat=sample_rates={sample_rate}:channel_layouts=stereo,"
         f"aloop=loop=-1:size=2000000000,atrim=0:{dur:.4f},asetpts=PTS-STARTPTS,"
-        f"volume={idle_linear:.5f},"
+        f"{eq_clause}volume={idle_linear:.5f},"
         f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={fo_start:.3f}:d={fo:.3f}[bgm_bed];"
         f"[bgm_bed][vo_sc]sidechaincompress="
-        f"threshold=0.015:ratio=7:attack=30:release=420:level_sc=1.2[bgm_ducked];"
-        f"[vo_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=0,"
-        f"volume=2.0,alimiter=limit=0.96[aout]"
+        f"threshold=0.018:ratio=5.5:attack=25:release=500:level_sc=1.1[bgm_ducked];"
+        f"[vo_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"alimiter=limit=0.94:level=false[aout]"
     )
 
     suffix = out_media.suffix.lower()
@@ -377,17 +381,33 @@ def mix_narration_and_bgm(
                 "-c:a",
                 "aac",
                 "-b:a",
-                "192k",
+                audio_bitrate,
+                "-ar",
+                str(sample_rate),
                 "-movflags",
                 "+faststart",
                 str(out_media),
             ]
         )
     elif suffix == ".wav":
-        cmd.extend(["-map", "[aout]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_media)])
+        cmd.extend(
+            ["-map", "[aout]", "-ar", str(sample_rate), "-ac", "2", "-c:a", "pcm_s16le", str(out_media)]
+        )
     else:
         cmd.extend(
-            ["-map", "[aout]", "-ar", "44100", "-ac", "2", "-c:a", "aac", "-b:a", "192k", str(out_media)]
+            [
+                "-map",
+                "[aout]",
+                "-ar",
+                str(sample_rate),
+                "-ac",
+                "2",
+                "-c:a",
+                "aac",
+                "-b:a",
+                audio_bitrate,
+                str(out_media),
+            ]
         )
 
     proc = subprocess.run(
@@ -401,5 +421,7 @@ def mix_narration_and_bgm(
         "duration_sec": round(dur, 3),
         "bgm_under_voice_db": bgm_under_voice_db,
         "bgm_idle_db": round(idle_db, 2),
+        "vocal_pocket_eq": vocal_pocket_eq,
+        "sample_rate": sample_rate,
         "voice_only_out": str(voice_only_out) if voice_only_out else None,
     }

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-motion-video"
-version = "0.1.0"
-description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge product demo video engine with broadcast TTS pacing and Vibe-Coding beat-synced BGM ducking."
+version = "0.2.0"
+description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge product demo video engine with zero-box outlined cinema subtitles, atomic 48kHz TTS sync, bilingual pause tightening, and vocal-pocket BGM ducking."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

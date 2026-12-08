@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-motion-video"
-version = "0.6.0"
-description = "Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge motion-graphics & camera-driven technical explainer engine (cueCamera multi-stop panning, living RF/circuit/PCB/physics actors, 8 palettes, 16:9 & 9:16, atomic 48kHz TTS sync, amv spec LLM contract, and layout/motion/camera QA)."
+version = "0.7.0"
+description = "Autonomous AI-directed 30/60fps HTML5 Canvas + Headless Chromium/Edge motion-graphics & explainer video engine (10 scene-adaptive palettes + --palette auto + per-scene mood arcs, 6 screenwriting archetypes, cueCamera multi-stop panning, living RF/circuit/PCB/physics actors + freeform Canvas, bundled signature BGM auto-trim, and layout/motion/camera QA)."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

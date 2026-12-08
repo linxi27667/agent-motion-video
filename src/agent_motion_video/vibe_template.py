@@ -249,6 +249,32 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       subFill: "#FFFFFF", subStroke: "rgba(5, 11, 20, 0.90)", subStrokeW: "3.5px",
       subShadow: "0 3px 16px rgba(0, 0, 0, 0.90)",
       subHl: "#FBBF24", subHlGreen: "#34D399", subHlBlue: "#38BDF8", subHlRed: "#FB7185"
+    },
+    studio_teal: {
+      name: "studio_teal", isDark: true, styleMode: "reticle",
+      bgSolid: "#07181E", bgCenter: "#0E2832", bgEdge: "#040E12",
+      grid: "rgba(94, 234, 212, 0.05)",
+      cardBg: "rgba(10, 30, 38, 0.92)", cardMutedBg: "rgba(6, 20, 26, 0.82)", cardBorder: "rgba(94, 234, 212, 0.30)",
+      textPrimary: "#F0FDFA", textSecondary: "#CCFBF1", textMuted: "#5EEAD4", textHalo: "rgba(4, 14, 18, 0.95)",
+      accentGold: "#FBBF24", accentGreen: "#2DD4BF", accentBlue: "#38BDF8", accentRed: "#FB7185",
+      lineNeutral: "#2A5C6A", progTrack: "rgba(94, 234, 212, 0.16)",
+      watermarkFg: "rgba(94, 234, 212, 0.34)",
+      subFill: "#FFFFFF", subStroke: "rgba(4, 13, 17, 0.90)", subStrokeW: "3.5px",
+      subShadow: "0 3px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FBBF24", subHlGreen: "#2DD4BF", subHlBlue: "#38BDF8", subHlRed: "#FB7185"
+    },
+    nordic: {
+      name: "nordic", isDark: true, styleMode: "cosmos",
+      bgSolid: "#131820", bgCenter: "#1B2330", bgEdge: "#0D1117",
+      grid: "rgba(203, 213, 225, 0.04)",
+      cardBg: "rgba(24, 31, 43, 0.92)", cardMutedBg: "rgba(17, 22, 31, 0.84)", cardBorder: "rgba(148, 163, 184, 0.28)",
+      textPrimary: "#F8FAFC", textSecondary: "#CBD5E1", textMuted: "#94A3B8", textHalo: "rgba(11, 15, 21, 0.95)",
+      accentGold: "#F59E0B", accentGreen: "#34D399", accentBlue: "#38BDF8", accentRed: "#FB7185",
+      lineNeutral: "#475569", progTrack: "rgba(226, 232, 240, 0.14)",
+      watermarkFg: "rgba(203, 213, 225, 0.32)",
+      subFill: "#FFFFFF", subStroke: "rgba(10, 14, 20, 0.90)", subStrokeW: "3.5px",
+      subShadow: "0 3px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FBBF24", subHlGreen: "#34D399", subHlBlue: "#7DD3FC", subHlRed: "#FB7185"
     }
   };
 
@@ -1470,11 +1496,15 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
    * ========================================================================= */
   const SCENE_MAP = {};
   let SUBTITLE_MOTION = "glide";
+  let MANIFEST_DEFAULT_PALETTE = "theater";
+  let MANIFEST_PALETTE_OVERRIDES = null;
 
   window.initStudioManifest = function(manifest) {
     if (!manifest) return;
     window.AMVKit.setStageSize(manifest.width || 1920, manifest.height || 1080);
-    window.AMVKit.setPalette(manifest.palette || "theater", manifest.palette_overrides);
+    MANIFEST_DEFAULT_PALETTE = manifest.palette || "theater";
+    MANIFEST_PALETTE_OVERRIDES = manifest.palette_overrides || null;
+    window.AMVKit.setPalette(MANIFEST_DEFAULT_PALETTE, MANIFEST_PALETTE_OVERRIDES);
     if (manifest.subtitle_motion) SUBTITLE_MOTION = manifest.subtitle_motion;
     (manifest.scenes || []).forEach((sc, idx, arr) => {
       SCENE_MAP[sc.key] = Object.assign({ index: idx + 1, total: arr.length }, sc);
@@ -1538,7 +1568,10 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
     cueProgress = Number(cueProgress !== undefined ? cueProgress : tLocal);
 
     const sc = SCENE_MAP[sceneKey] || { index: 1, total: 1, key: sceneKey || "vibe_scene" };
-    if (sc.palette) window.AMVKit.setPalette(sc.palette, sc.palette_overrides);
+    window.AMVKit.setPalette(
+      sc.palette || MANIFEST_DEFAULT_PALETTE,
+      sc.palette_overrides || MANIFEST_PALETTE_OVERRIDES
+    );
     if (sc.watermark !== undefined) window.AMVKit.setWatermark(sc.watermark);
 
     const wrapEl = document.getElementById("sub-wrap");

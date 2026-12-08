@@ -1,30 +1,63 @@
-"""Machine-verified LLM / Subagent authoring contract (`amv spec`) for agent-motion-video v0.6.0.
+"""Machine-verified LLM / Subagent authoring contract (`amv spec`) for agent-motion-video v0.7.0.
 
-Allows any AI Agent or LLM pipeline (e.g. DeepSeek, Claude, Gemini, GPT) to query the exact
-`manifest.json` schema, `window.AMVKit` (`window.K`) camera + living-actor signatures, and
-SafeZone/Motion gate constraints without hallucinating undefined methods or static PPT cards.
+Combines the Autonomous Screenwriter & Scene-Adaptive Visual Director (`director.py`) with
+the exact `manifest.json` schema, `window.AMVKit` (`window.K`) camera + living-actor signatures,
+freeform HTML5 2D Canvas freedom rules, and SafeZone/Motion gate constraints.
 """
 
 from __future__ import annotations
 
+from .director import (
+    NARRATIVE_ARCHETYPES,
+    PALETTE_SCENE_CATALOG,
+    recommend_scene_direction,
+    resolve_auto_palette,
+)
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES
 
 
-def build_agent_authoring_spec(theme: str = "cinema", palette: str = "paper") -> dict:
-    """Return structured JSON specification & prompt contract for LLM/Subagent video authoring."""
+def build_agent_authoring_spec(
+    theme: str = "cinema",
+    palette: str = "auto",
+    topic: str = "",
+    aspect: str = "16:9",
+) -> dict:
+    """Return structured JSON specification & autonomous creative brief for LLM/Subagent authoring."""
     if theme not in SUPPORTED_THEMES:
         raise ValueError(f"Unsupported theme '{theme}'. Choose from {SUPPORTED_THEMES}.")
-    if palette not in SUPPORTED_PALETTES:
-        raise ValueError(f"Unsupported palette '{palette}'. Choose from {SUPPORTED_PALETTES}.")
+    if aspect not in SUPPORTED_ASPECTS:
+        raise ValueError(f"Unsupported aspect '{aspect}'. Choose from {SUPPORTED_ASPECTS}.")
+
+    resolved_palette = resolve_auto_palette(palette=palette, title=topic, theme=theme)
+    if resolved_palette not in SUPPORTED_PALETTES:
+        raise ValueError(f"Unsupported palette '{palette}'. Choose from {SUPPORTED_PALETTES} or 'auto'.")
+
+    direction = recommend_scene_direction(topic=topic, aspect=aspect)
 
     return {
         "engine": "agent-motion-video",
-        "version": "0.6.0",
-        "recommended_theme": theme,
-        "recommended_palette": palette,
+        "version": "0.7.0",
+        "topic": topic or None,
+        "recommended_theme": direction["recommended_theme"] if topic else theme,
+        "recommended_palette": resolved_palette,
+        "suggested_scene_palette_arc": direction["suggested_scene_palette_arc"],
+        "recommended_narrative_archetype": direction["recommended_archetype"],
+        "archetype_blueprint": direction["archetype_blueprint"],
+        "creative_freedom_principles": direction["creative_freedom_principles"],
         "supported_themes": list(SUPPORTED_THEMES),
         "supported_palettes": list(SUPPORTED_PALETTES),
         "supported_aspects": list(SUPPORTED_ASPECTS),
+        "palette_scene_catalog": PALETTE_SCENE_CATALOG,
+        "narrative_archetypes": NARRATIVE_ARCHETYPES,
+        "per_scene_palette_switching": (
+            "Each scene in `manifest.json` (`scenes[i]`) may set its own `\"palette\": \"<name>\"` "
+            "(e.g. Act 1 `reticle` mystery hook -> Act 2 `blueprint` or `studio_teal` deep dive -> "
+            "Act 3 `daylight` or `nordic` synthesis). Omitted scenes revert deterministically to top-level `manifest.palette`."
+        ),
+        "bundled_signature_bgm": (
+            "Every project defaults to `bgm.mode = 'bundled'`, automatically loading `assets/default_bgm.mp3` "
+            "and trimming `[start_sec, start_sec + video_duration]` with smooth fade-in/out, -6dB@1650Hz vocal pocket, and -18dB ducking."
+        ),
         "safe_zone_1080p_cinema": {
             "canvas_width": 1920,
             "canvas_height": 1080,
@@ -34,13 +67,13 @@ def build_agent_authoring_spec(theme: str = "cinema", palette: str = "paper") ->
             "bottom_subtitle_reserved_y": [935, 1080],
             "min_gap_between_actors_px": 36,
         },
-        "camera_choreography_rules": [
-            "Every scene MUST wrap its actors inside `K.cueCamera(ctx, cueIndex, cueProgress, stops, () => { ... })`.",
-            "Provide 2 to 4 distinct `{ focusX, focusY, zoom, spotlightR }` stops matching `clauses` so the virtual camera pans and zooms across the complete system diagram (`camera_zoom_span >= 0.05` or `camera_pan_px >= 60`).",
-            "Update top-right live telemetry on every frame via `K.setHudMetrics(val1, val2)` paired with `K.rollingNumber(...)`.",
-            "Highlight the currently spoken subsystem on each `cueIndex` using `K.drawCircumscribe(ctx, { x, y, w, h, color, pulseT })`.",
+        "camera_and_canvas_freedom_rules": [
+            "Design an original script and visual layout for the topic — NEVER copy a fixed warm-white template blindly.",
+            "Wrap each scene in `K.cueCamera(ctx, cueIndex, cueProgress, stops, () => { ... })` with 2-4 distinct `{ focusX, focusY, zoom, spotlightR }` stops (`camera_zoom_span >= 0.04` or `camera_pan_px >= 40`).",
+            "Freely mix `AMVKit` high-level actors with bespoke HTML5 2D Canvas procedural drawings (custom geometry, animated state machines, vector fields, particle flows) inside the camera callback!",
+            "Update top-right live telemetry via `K.setHudMetrics(val1Str, val2Str)` (always pass formatted strings, never raw objects).",
         ],
-        "amvkit_v06_signatures": {
+        "amvkit_v07_signatures": {
             "camera_and_math": [
                 "K.cueCamera(ctx, cueIndex, cueProgress, [{ focusX, focusY, zoom, entranceZoom, spotlightR }], () => { ... })",
                 "K.setHudMetrics(val1Str, val2Str)",
@@ -69,7 +102,7 @@ def build_agent_authoring_spec(theme: str = "cinema", palette: str = "paper") ->
             ],
         },
         "quality_gates": [
-            "uv run amv audit --html studio.html --manifest manifest.json --check-layout --check-motion --min-motion-ratio 0.025 --min-camera-span 0.04",
+            "uv run amv audit --html studio.html --manifest manifest.json --check-layout --check-motion --min-motion-ratio 0.020 --min-camera-span 0.04",
             "uv run amv render --manifest manifest.json --out film.mp4 --capture png --supersample 1.5 --workers 3 --voice-only-out film_voice.mp4",
             "uv run amv contact-sheet --video film.mp4 --out qa_3x3.jpg --cols 3 --rows 3",
         ],

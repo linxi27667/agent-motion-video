@@ -52,12 +52,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.6.0"
+    assert __version__ == "0.7.0"
     assert set(SUPPORTED_PALETTES) == {
         "obsidian",
         "paper",
         "daylight",
         "blueprint",
+        "studio_teal",
+        "nordic",
         "theater",
         "cosmos",
         "reticle",
@@ -515,10 +517,11 @@ def test_cli_paper_palette_render_and_contact_sheet(
 
 
 def test_v06_living_circuit_actors_and_agent_spec_contract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli_main(["spec", "--theme", "cinema", "--palette", "paper"]) == 0
+    assert cli_main(["spec", "--theme", "cinema", "--palette", "auto", "--topic", "PN532 50欧巴伦射频匹配"]) == 0
     spec_data = json.loads(capsys.readouterr().out)
-    assert spec_data["version"] == "0.6.0"
-    actor_sigs = "\n".join(spec_data["amvkit_v06_signatures"]["living_physics_and_circuit_actors"])
+    assert spec_data["version"] == "0.7.0"
+    assert spec_data["recommended_palette"] == "blueprint"
+    actor_sigs = "\n".join(spec_data["amvkit_v07_signatures"]["living_physics_and_circuit_actors"])
     for actor_name in (
         "drawCrystalClock",
         "drawFilterStage",
@@ -601,6 +604,54 @@ def test_v06_living_circuit_actors_and_agent_spec_contract(tmp_path: Path, capsy
     )
     assert cam_bad["passed"] is False
     assert any(it["kind"] == "static_camera_choreography" for it in cam_bad["layout_issues"])
+
+
+def test_v07_autonomous_director_auto_palette_and_cross_scene_mood_arc(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    topic_matrix = [
+        ("Linux 内核调度器与 LLM Agent 并发架构", "nordic", "architecture_duel"),
+        ("13.56MHz 射频天线与 50Ω 巴伦匹配", "blueprint", "signal_odyssey"),
+        ("ADC 采样示波器与高次谐波滤波", "studio_teal", "signal_odyssey"),
+        ("线上数据库死锁故障排查复盘", "reticle", "incident_detective"),
+        ("SaaS 产品增长飞轮效率评测", "daylight", "architecture_duel"),
+        ("傅里叶级数与宇宙星系运动", "cosmos", "first_principles"),
+    ]
+    seen_palettes: set[str] = set()
+    for topic, expected_pal, expected_arch in topic_matrix:
+        assert cli_main(["director-brief", "--topic", topic]) == 0
+        brief = json.loads(capsys.readouterr().out)
+        assert brief["recommended_primary_palette"] == expected_pal
+        assert brief["recommended_archetype"] == expected_arch
+        seen_palettes.add(expected_pal)
+    assert len(seen_palettes) >= 6  # Proves autonomous diversity rather than warm-white monoculture
+
+    auto_proj = tmp_path / "auto_nordic_proj"
+    assert (
+        cli_main(["init", "--dir", str(auto_proj), "--title", "LLM Agent 分布式内核架构", "--palette", "auto"])
+        == 0
+    )
+    init_res = json.loads(capsys.readouterr().out)
+    assert init_res["palette"] == "nordic"
+    manifest = json.loads((auto_proj / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["palette"] == "nordic"
+    assert manifest["bgm"]["mode"] == "bundled"
+
+    if detect_browser_executable() is None:
+        return
+
+    # Verify deterministic multi-scene palette switching (reticle -> studio_teal -> revert to nordic)
+    manifest["scenes"][0]["palette"] = "reticle"
+    manifest["scenes"][1]["palette"] = "studio_teal"
+    manifest["scenes"][2].pop("palette", None)
+    (auto_proj / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    arc_audit = audit_html_layout_headless(
+        auto_proj / "studio.html",
+        auto_proj / "manifest.json",
+        check_motion=True,
+    )
+    assert arc_audit["passed"] is True, arc_audit
 
 
 def test_clean_room_zero_secret_and_employer_leak_hygiene() -> None:

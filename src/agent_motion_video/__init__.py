@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 from .agent_spec import build_agent_authoring_spec
 from .audit import (
@@ -22,6 +22,12 @@ from .beat_bgm import (
     snap_duration_to_beat,
     snap_scene_timeline,
     synthesize_vibe_bgm_wav,
+)
+from .director import (
+    NARRATIVE_ARCHETYPES,
+    PALETTE_SCENE_CATALOG,
+    recommend_scene_direction,
+    resolve_auto_palette,
 )
 from .narration import (
     DEFAULT_RATE,
@@ -50,6 +56,8 @@ __all__ = [
     "DEFAULT_RATE",
     "DEFAULT_SAMPLE_RATE",
     "DEFAULT_VOICE",
+    "NARRATIVE_ARCHETYPES",
+    "PALETTE_SCENE_CATALOG",
     "SUPPORTED_ASPECTS",
     "SUPPORTED_PALETTES",
     "SUPPORTED_THEMES",
@@ -67,6 +75,8 @@ __all__ = [
     "group_subtitles",
     "mix_narration_and_bgm",
     "polish_voice_master_wav",
+    "recommend_scene_direction",
+    "resolve_auto_palette",
     "scaffold_project",
     "snap_duration_to_beat",
     "snap_scene_timeline",

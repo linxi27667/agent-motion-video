@@ -22,6 +22,8 @@ SUPPORTED_PALETTES = (
     "paper",
     "daylight",
     "blueprint",
+    "studio_teal",
+    "nordic",
     "theater",
     "cosmos",
     "reticle",
@@ -676,6 +678,90 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       subHl: "#FFD180",
       subHlGreen: "#7AD6A4",
       subHlBlue: "#8ECAE6"
+    },
+    studio_teal: {
+      name: "studio_teal",
+      isDark: true,
+      bgSolid: "#07181E",
+      bgCenter: "#0E2832",
+      bgEdge: "#040E12",
+      grid: "rgba(94, 234, 212, 0.055)",
+      cardBg: "rgba(10, 30, 38, 0.92)",
+      cardMutedBg: "rgba(6, 20, 26, 0.82)",
+      cardBorder: "rgba(94, 234, 212, 0.30)",
+      stageBg: "#081C23",
+      stageBorder: "#2DD4BF",
+      textPrimary: "#F0FDFA",
+      textSecondary: "#CCFBF1",
+      textMuted: "#5EEAD4",
+      textHalo: "rgba(4, 14, 18, 0.95)",
+      topicColor: "#5EEAD4",
+      pillFg: "#2DD4BF",
+      pillBg: "rgba(45, 212, 191, 0.14)",
+      pillBorder: "rgba(45, 212, 191, 0.50)",
+      hudBg: "rgba(8, 25, 32, 0.88)",
+      hudBorder: "rgba(94, 234, 212, 0.18)",
+      bannerBg: "rgba(8, 26, 33, 0.94)",
+      bannerFg: "#F0FDFA",
+      accentBlue: "#38BDF8",
+      accentGold: "#FBBF24",
+      accentGreen: "#2DD4BF",
+      accentRed: "#FB7185",
+      lineNeutral: "#2A5C6A",
+      progTrack: "rgba(94, 234, 212, 0.16)",
+      progFill: "#2DD4BF",
+      vignetteTop: "linear-gradient(180deg, rgba(4,14,18,0.96) 0%, rgba(4,14,18,0.86) 66%, rgba(4,14,18,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(4,14,18,0.96) 0%, rgba(4,14,18,0.70) 58%, rgba(4,14,18,0) 100%)",
+      headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.80)",
+      subFill: "#FFFFFF",
+      subStroke: "rgba(4, 13, 17, 0.96)",
+      subStrokeW: "8.2px",
+      subShadow: "0 4px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FBBF24",
+      subHlGreen: "#2DD4BF",
+      subHlBlue: "#38BDF8"
+    },
+    nordic: {
+      name: "nordic",
+      isDark: true,
+      bgSolid: "#131820",
+      bgCenter: "#1B2330",
+      bgEdge: "#0D1117",
+      grid: "rgba(203, 213, 225, 0.042)",
+      cardBg: "rgba(24, 31, 43, 0.93)",
+      cardMutedBg: "rgba(17, 22, 31, 0.84)",
+      cardBorder: "rgba(148, 163, 184, 0.28)",
+      stageBg: "#151B24",
+      stageBorder: "#38BDF8",
+      textPrimary: "#F8FAFC",
+      textSecondary: "#CBD5E1",
+      textMuted: "#94A3B8",
+      textHalo: "rgba(11, 15, 21, 0.95)",
+      topicColor: "#7DD3FC",
+      pillFg: "#38BDF8",
+      pillBg: "rgba(56, 189, 248, 0.14)",
+      pillBorder: "rgba(56, 189, 248, 0.48)",
+      hudBg: "rgba(19, 24, 33, 0.88)",
+      hudBorder: "rgba(226, 232, 240, 0.14)",
+      bannerBg: "rgba(19, 25, 35, 0.94)",
+      bannerFg: "#F8FAFC",
+      accentBlue: "#38BDF8",
+      accentGold: "#F59E0B",
+      accentGreen: "#34D399",
+      accentRed: "#FB7185",
+      lineNeutral: "#475569",
+      progTrack: "rgba(226, 232, 240, 0.14)",
+      progFill: "#38BDF8",
+      vignetteTop: "linear-gradient(180deg, rgba(11,15,21,0.96) 0%, rgba(11,15,21,0.86) 66%, rgba(11,15,21,0) 100%)",
+      vignetteBottom: "linear-gradient(0deg, rgba(11,15,21,0.96) 0%, rgba(11,15,21,0.70) 58%, rgba(11,15,21,0) 100%)",
+      headlineShadow: "0 4px 18px rgba(0, 0, 0, 0.80)",
+      subFill: "#FFFFFF",
+      subStroke: "rgba(10, 14, 20, 0.96)",
+      subStrokeW: "8.2px",
+      subShadow: "0 4px 16px rgba(0, 0, 0, 0.90)",
+      subHl: "#FBBF24",
+      subHlGreen: "#34D399",
+      subHlBlue: "#7DD3FC"
     }
   };
 
@@ -2580,26 +2666,29 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ctx.fillStyle = pal.isDark ? "rgba(16, 185, 129, 0.07)" : "rgba(5, 150, 105, 0.06)";
       ctx.fillRect(sx1, layers[0].y + 8, sw, layers[layers.length - 1].y - layers[0].y);
 
+      const labelOffsetX = cfg.chipLabel === false ? (sx1 + 16) : (sx1 + Math.round(sw * 0.28));
       layers.forEach((ly) => {
         ctx.fillStyle = ly.col;
         ctx.globalAlpha = 0.85;
         this.roundRectPath(ctx, sx1, ly.y, sw, ly.h, 4);
         ctx.fill();
         ctx.globalAlpha = 1.0;
-        this.drawCrispText(ctx, ly.name, sx1 + 16, ly.y - 12, { size: 15, align: "left", color: ly.col });
+        this.drawCrispText(ctx, ly.name, labelOffsetX, ly.y - 12, { size: 15, align: "left", color: ly.col });
       });
 
       // QFN-40 EP Thermal Pad + Stitching GND Via Columns on Left
-      const qfnX = sx1 + sw * 0.18;
-      ctx.fillStyle = pal.textPrimary;
-      this.roundRectPath(ctx, qfnX - 58, layers[0].y - 22, 116, 20, 4);
-      ctx.fill();
-      this.drawCrispText(ctx, cfg.chipLabel || "U23 QFN-40 EP焊盘", qfnX, layers[0].y - 34, { size: 15, color: pal.textPrimary });
+      if (cfg.chipLabel !== false) {
+        const qfnX = sx1 + sw * 0.15;
+        ctx.fillStyle = pal.textPrimary;
+        this.roundRectPath(ctx, qfnX - 58, layers[0].y - 22, 116, 20, 4);
+        ctx.fill();
+        this.drawCrispText(ctx, cfg.chipLabel || "U23 QFN-40 EP焊盘", qfnX, layers[0].y - 34, { size: 15, color: pal.textPrimary });
 
-      for (let v = -1; v <= 1; v++) {
-        const vx = qfnX + v * 28;
-        ctx.fillStyle = pal.accentGreen;
-        ctx.fillRect(vx - 4, layers[0].y, 8, layers[3].y + layers[3].h - layers[0].y);
+        for (let v = -1; v <= 1; v++) {
+          const vx = qfnX + v * 28;
+          ctx.fillStyle = pal.accentGreen;
+          ctx.fillRect(vx - 4, layers[0].y, 8, layers[3].y + layers[3].h - layers[0].y);
+        }
       }
 
       // Forward 50Ω RF Signal Pulse on L1 -> Mirrored Tight Return Current on L2 GND!
@@ -2630,10 +2719,14 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
    * ========================================================================= */
   const SCENE_MAP = {};
   let SUBTITLE_MOTION = "crisp";
+  let MANIFEST_DEFAULT_PALETTE = "obsidian";
+  let MANIFEST_PALETTE_OVERRIDES = null;
 
   window.initStudioManifest = function(manifest) {
     if (!manifest) return;
-    window.AMVKit.setPalette(manifest.palette || "obsidian", manifest.palette_overrides);
+    MANIFEST_DEFAULT_PALETTE = manifest.palette || "obsidian";
+    MANIFEST_PALETTE_OVERRIDES = manifest.palette_overrides || null;
+    window.AMVKit.setPalette(MANIFEST_DEFAULT_PALETTE, MANIFEST_PALETTE_OVERRIDES);
 
     const topic = [manifest.brand, manifest.tag].filter(Boolean).join(" · ");
     if (topic) document.getElementById("topic-label").textContent = topic;
@@ -2756,7 +2849,10 @@ FULLBLEED_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
       ]
     };
 
-    if (sc.palette) window.AMVKit.setPalette(sc.palette, sc.palette_overrides);
+    window.AMVKit.setPalette(
+      sc.palette || MANIFEST_DEFAULT_PALETTE,
+      sc.palette_overrides || MANIFEST_PALETTE_OVERRIDES
+    );
 
     const idxStr = String(sc.index || 1).padStart(2, "0");
     const totStr = String(sc.total || 1).padStart(2, "0");
@@ -3375,7 +3471,8 @@ def build_default_manifest(
         },
         "bgm": {
             "enabled": True,
-            "mode": "procedural_vibe",
+            "mode": "bundled",
+            "start_sec": 0.0,
             "beat_sec": DEFAULT_BEAT_SEC,
             "offset_sec": DEFAULT_BEAT_OFFSET_SEC,
             "under_voice_db": -18.0,
@@ -3465,15 +3562,21 @@ def scaffold_project(
     target_dir: Path,
     title: str = "Code-Driven Product Demo",
     theme: str = "cinema",
-    palette: str = "obsidian",
+    palette: str = "auto",
     aspect: str = "16:9",
     force: bool = False,
 ) -> dict:
-    """Scaffold a runnable manifest.json + anti-AI-slop studio.html project directory."""
+    """Scaffold a runnable manifest.json + anti-AI-slop studio.html project directory.
+
+    Supports `palette='auto'` to automatically choose the best-fitting studio palette for `title`.
+    """
+    from .director import resolve_auto_palette
+
     if theme not in SUPPORTED_THEMES:
         raise ValueError(f"Unsupported theme '{theme}' (expected one of {SUPPORTED_THEMES})")
+    palette = resolve_auto_palette(palette=palette, title=title, theme=theme)
     if palette not in SUPPORTED_PALETTES:
-        raise ValueError(f"Unsupported palette '{palette}' (expected one of {SUPPORTED_PALETTES})")
+        raise ValueError(f"Unsupported palette '{palette}' (expected one of {SUPPORTED_PALETTES} or 'auto')")
     if aspect not in SUPPORTED_ASPECTS:
         raise ValueError(f"Unsupported aspect '{aspect}' (expected one of {SUPPORTED_ASPECTS})")
 

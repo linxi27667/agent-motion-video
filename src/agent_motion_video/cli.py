@@ -22,6 +22,7 @@ from .beat_bgm import (
     mix_narration_and_bgm,
     synthesize_vibe_bgm_wav,
 )
+from .director import recommend_scene_direction
 from .renderer import detect_environment, render_project
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, scaffold_project
 
@@ -51,9 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_init.add_argument(
         "--palette",
-        choices=list(SUPPORTED_PALETTES),
-        default="obsidian",
-        help="Atmosphere palette: 'theater', 'cosmos', 'reticle', 'warmnet', 'obsidian', 'paper', 'daylight', or 'blueprint'.",
+        choices=["auto", *SUPPORTED_PALETTES],
+        default="auto",
+        help="Scene palette ('auto' picks by title/topic, or choose from 10 studio palettes: obsidian, blueprint, studio_teal, nordic, daylight, paper, theater, cosmos, reticle, warmnet).",
     )
     p_init.add_argument(
         "--aspect",
@@ -228,12 +229,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_cs.add_argument("--rows", default=4, type=int, help="Grid rows (default 4).")
     p_cs.add_argument("--tile-width", default=480, type=int, help="Per-cell thumbnail width in px (default 480).")
 
-    # 9. spec (LLM / Subagent authoring contract)
+    # 9. spec (LLM / Subagent authoring contract + optional topic creative brief)
     p_spec = sub.add_parser(
-        "spec", help="Output machine-verified AMVKit v0.6 camera + living-actor contract for LLM/Subagent video authoring."
+        "spec", help="Output machine-verified AMVKit v0.7 contract & autonomous scene direction for LLM/Subagent authoring."
     )
     p_spec.add_argument("--theme", choices=list(SUPPORTED_THEMES), default="cinema", help="Target theme.")
-    p_spec.add_argument("--palette", choices=list(SUPPORTED_PALETTES), default="paper", help="Target palette.")
+    p_spec.add_argument(
+        "--palette",
+        choices=["auto", *SUPPORTED_PALETTES],
+        default="auto",
+        help="Target palette ('auto' selects dynamically from --topic, never hardcoded to warm-white).",
+    )
+    p_spec.add_argument("--topic", default="", help="Optional video topic/title for tailored palette & narrative archetype selection.")
+    p_spec.add_argument("--aspect", choices=list(SUPPORTED_ASPECTS), default="16:9", help="Aspect ratio.")
+
+    # 10. director-brief (Autonomous Screenwriter & Visual Mood Director)
+    p_dir = sub.add_parser(
+        "director-brief",
+        help="Generate an autonomous screenwriting archetype, 10-palette scene mood recommendation, and multi-scene arc for any topic.",
+    )
+    p_dir.add_argument("--topic", required=True, help="Video topic, question, or system to explain.")
+    p_dir.add_argument("--aspect", choices=list(SUPPORTED_ASPECTS), default="16:9", help="Aspect ratio.")
 
     return parser
 
@@ -360,7 +376,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "spec":
-        result = build_agent_authoring_spec(theme=args.theme, palette=args.palette)
+        result = build_agent_authoring_spec(
+            theme=args.theme,
+            palette=args.palette,
+            topic=args.topic,
+            aspect=args.aspect,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "director-brief":
+        result = recommend_scene_direction(topic=args.topic, aspect=args.aspect)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

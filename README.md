@@ -10,12 +10,15 @@
 
 ---
 
-## 核心特性（v0.6.0 · 连续多站点电影运镜 + 活体电路/射频/PCB 动态演员库 + `amv spec` 编导契约）
+## 核心特性（v0.7.0 · Agent 自主编剧导演引擎 + 10 套场景色板自适应换色 + 活体物理演员库 + 内置招牌配乐）
 
-0. **多站点电影运镜（`cueCamera`）+ 6 大活体硬件/射频/信号物理演员（`AMVActors v0.6.0`）**
-   - **兼顾系统全局架构与局部微观动画**：支持将完整电路/架构铺在暖白纸感（`paper`）或深色画布上，随每句口播（`cueIndex`）由 `K.cueCamera` 自动推拉摇移跟焦并平滑跨幕过渡，支持 `frameless: true` 去外框轻盈排版或柔和悬浮阴影。
-   - **新增 6 大活体硬件与信号物理演员**：`drawCrystalClock`（压电石英谐振子微振 + 双负载电容 + 锁相二分频双轨波形）、`drawFilterStage`（`lc_lowpass` / `ferrite_bead` / `rc_delay` 三模电路图元 + 高次谐波火花泄放接地 + 纯净输出波形）、`drawBalunStage`（`180°` 反相差分双臂 → `50Ω` LC 巴伦 → 天线磁力环辐射 → 卡片负载调制回波与 `RX/VMID` 检波）、`drawSpectrumBars`（实时频域 FFT 谐波衰减柱与二阶低通滚降包络线）、`drawPinBus`（SPI/I2C 多通道同步方波时钟与飞行比特包）、`drawPcbStackup`（四层板叠层剖面、散热地孔阵列与 `L1/L2` 镜像回流电流）。
-   - **内置 `amv spec` 大模型/子 Agent 零幻觉编导契约 + `--min-camera-span` 运镜跨度门禁**：一键导出机器校验的 `AMVKit v0.6.0` 签名与安全区规范，并在无头审计时自动量化 `camera_zoom_span` 与 `camera_pan_px`，彻底杜绝静态死机位。
+0. **Agent 自主剧本与场景视觉导演（`amv director-brief` + `--palette auto` + 跨幕换色，绝不绑死单一暖白）**
+   - **10 套专业场景调色板 + 单片跨幕情绪换色（`scenes[i].palette`）**：扩充至 `obsidian`（黑曜石实板终端）、`blueprint`（深海射频协议蓝图）、`studio_teal`（示波器深青实验室）、`nordic`（北欧哑光石墨灰 AI/内核）、`daylight`（极昼清爽产品发布）、`paper`（暖白数学讲义）、`theater`（45° 暖聚光人文剧场）、`cosmos`（深空傅里叶流光）、`reticle`（精密刻度悬念开场）、`warmnet`（暗褐发光星网）；`amv init --palette auto --title "<选题>"` 自动按选题定调，亦支持在同一视频各幕之间无缝切换色板（多进程并行渲染 100% 确定性还原）。
+   - **6 大剧本叙事母型 + 自定义 Canvas 自由创作**：内置反常识悬念揭秘、全景鸟瞰+微距拆解、一粒信号奇幻漂流、新旧世代架构对决、硬核排障侦探、第一性原理生长 6 套剧本骨架；鼓励 Agent 将 `AMVKit` 图元与手写 HTML5 2D Canvas 专属程序化动画自由混搭。
+1. **多站点电影运镜（`cueCamera`）+ 6 大活体硬件/射频/信号物理演员 + 内置招牌配乐自动按片长裁剪**
+   - **兼顾系统全局架构与局部微观动画**：随每句口播（`cueIndex`）由 `K.cueCamera` 自动推拉摇移跟焦并平滑跨幕过渡；内置 6 分钟招牌配乐 `assets/default_bgm.mp3`，所有视频默认自动按精确时长裁剪淡出并叠加 `1.65kHz -6dB` 人声凹槽侧链闪避。
+   - **活体硬件与信号物理演员**：`drawCrystalClock`、`drawFilterStage`（`lc_lowpass` / `ferrite_bead` / `rc_delay`）、`drawBalunStage`、`drawSpectrumBars`、`drawPinBus`、`drawPcbStackup`、`drawPhysicalMorph`、`drawTransformer`、`drawOptocoupler`、`drawWaveScope`。
+   - **内置 `amv spec --topic "..."` 零幻觉编导契约 + `--min-camera-span` 运镜跨度门禁**：一键导出自主导演简报与机器校验签名，无头审计自动量化 `camera_zoom_span` 与 `camera_pan_px`，彻底杜绝静态死机位。
 1. **`--theme vibe` 无框沉浸「Vibe 知识电影」模式 + `16:9 / 9:16` 双画幅原生支持**
    - 彻底剥离工业仪表盘顶栏/KPI 方框，采用 **100% 纯净无边电影画布 + 70% 负空间留白 + 思源宋体/衬线人文电影字幕**，并支持 `--aspect 16:9`（`1920×1080` 横屏剧场）与 `--aspect 9:16`（`1080×1920` 抖音竖屏全屏沉浸）。
    - 新增 **4 套百万赞知识大片氛围色板**：`theater`（45° 暖琥珀剧场聚光灯束 + 漂浮金尘 + 粉笔线稿小人/拟物试卷/3D 螺旋阶梯）、`cosmos`（深空傅里叶旋转本轮 + 加法辉光金色彗星笔尖）、`reticle`（精密旋转同心刻度雷达 + 巨幅动态主标题 + 英文字符乱码解码 `scrambleText`）、`warmnet`（暗褐发光时间轴断裂 + 背景巨字朱红印章 + 有机分叉星网）。
@@ -65,13 +68,14 @@ uv run amv audit --video ./science_demo/explainer.mp4 --html ./science_demo/stud
 
 ---
 
-## CLI 命令参考（9 子命令）
+## CLI 命令参考（10 子命令）
 
 | 子命令 | 核心参数 | 用途说明 |
 | :--- | :--- | :--- |
 | `amv detect` | 无 | 检测 Python、内置 FFmpeg、Edge/Chrome 路径与中文字体 |
-| `amv init` | `--dir <dir> [--palette paper\|obsidian\|...] [--theme cinema\|vibe\|split] [--aspect 16:9\|9:16]` | 生成 `manifest.json` 与内置 `AMVKit v0.6` 的 `studio.html` |
-| `amv spec` | `[--theme cinema] [--palette paper]` | 导出大模型 / 子 Agent 零幻觉编导契约（完整 `AMVKit v0.6` 算子签名、运镜规范与门禁） |
+| `amv director-brief` | `--topic "<选题>" [--aspect 16:9\|9:16]` | 按选题智能推荐叙事剧本母型、主色调与多幕跨场景情绪色板弧线 |
+| `amv init` | `--dir <dir> [--palette auto\|10色板] [--theme cinema\|vibe\|split] [--aspect 16:9\|9:16]` | 生成 `manifest.json`（默认内置招牌配乐）与 `AMVKit v0.7` `studio.html` |
+| `amv spec` | `[--topic "<选题>"] [--palette auto] [--theme cinema]` | 导出大模型 / 子 Agent 自主编剧导演简报 + 完整 `AMVKit v0.7` 算子契约 |
 | `amv beat-grid` | `--duration <sec> [--beat-sec 1.0628] [--bpm <n>]` | 输出精确到毫秒的节拍点（Beats）与小节首拍（Bars）JSON |
 | `amv synth-bgm` | `--out <wav> [--duration 30] [--beat-sec 1.0628]` | 纯 Python 生成零版权立体声 Vibe 极简电子背景乐 `.wav` |
 | `amv mix-bgm` | `--video <in> --out <out> [--bgm <bgm>] [--bgm-start 0] [--no-vocal-pocket]` | 默认内置项目招牌配乐（`assets/default_bgm.mp3`）按视频时长自动裁剪淡出 + `1.65kHz -6dB` 人声凹槽侧链闪避 |

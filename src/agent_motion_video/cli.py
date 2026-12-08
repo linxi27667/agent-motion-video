@@ -8,7 +8,12 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .audit import audit_html_anti_slop, audit_video_file
+from .audit import (
+    audit_html_anti_slop,
+    audit_html_layout_headless,
+    audit_video_file,
+    generate_contact_sheet,
+)
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -17,13 +22,13 @@ from .beat_bgm import (
     synthesize_vibe_bgm_wav,
 )
 from .renderer import detect_environment, render_project
-from .templates import scaffold_project
+from .templates import SUPPORTED_PALETTES, scaffold_project
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="amv",
-        description="Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge motion video engine.",
+        description="Deterministic 30/60fps HTML5 Canvas + Headless Chromium/Edge motion & explainer video engine.",
     )
     parser.add_argument("--version", action="version", version=f"agent-motion-video {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -41,7 +46,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--theme",
         choices=["cinema", "split"],
         default="cinema",
-        help="Visual layout theme: 'cinema' (full-bleed dark + zero-box stroke subtitles) or 'split' (Swiss left white rail).",
+        help="Visual layout theme: 'cinema' (full-bleed stage + AMVKit + zero-box stroke subtitles) or 'split'.",
+    )
+    p_init.add_argument(
+        "--palette",
+        choices=list(SUPPORTED_PALETTES),
+        default="obsidian",
+        help="Semantic background palette: 'obsidian' (dark), 'paper' (warm white explainer), 'daylight', or 'blueprint'.",
     )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing scaffold files.")
 
@@ -143,10 +154,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 7. audit
     p_audit = sub.add_parser(
-        "audit", help="Verify rendered MP4 streams/frames and optional HTML anti-slop hygiene."
+        "audit", help="Verify rendered MP4 streams/frames, HTML anti-slop hygiene, and optional AMVKit layout overlap."
     )
     p_audit.add_argument("--video", default=None, type=Path, help="Rendered MP4 video path to inspect.")
     p_audit.add_argument("--html", default=None, type=Path, help="Optional studio.html template to lint.")
+    p_audit.add_argument(
+        "--manifest",
+        default=None,
+        type=Path,
+        help="Optional manifest.json for headless --check-layout scene/cue stepping.",
+    )
+    p_audit.add_argument(
+        "--check-layout",
+        action="store_true",
+        help="Run headless browser across scenes/cues to catch JS errors, AMVKit overlaps, and safe-zone breaches.",
+    )
     p_audit.add_argument("--samples", default=4, type=int, help="Number of frames to sample across video.")
     p_audit.add_argument(
         "--expected-width", default=1920, type=int, help="Expected frame width (0 to skip)."
@@ -154,6 +176,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument(
         "--expected-height", default=1080, type=int, help="Expected frame height (0 to skip)."
     )
+
+    # 8. contact-sheet
+    p_cs = sub.add_parser(
+        "contact-sheet", help="Generate a cols x rows keyframe contact-sheet grid image from a rendered MP4."
+    )
+    p_cs.add_argument("--video", required=True, type=Path, help="Input MP4 video path.")
+    p_cs.add_argument("--out", required=True, type=Path, help="Output contact-sheet image (.jpg/.png).")
+    p_cs.add_argument("--cols", default=4, type=int, help="Grid columns (default 4).")
+    p_cs.add_argument("--rows", default=4, type=int, help="Grid rows (default 4).")
+    p_cs.add_argument("--tile-width", default=480, type=int, help="Per-cell thumbnail width in px (default 480).")
 
     return parser
 
@@ -169,7 +201,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "init":
         result = scaffold_project(
-            target_dir=args.dir, title=args.title, theme=args.theme, force=args.force
+            target_dir=args.dir,
+            title=args.title,
+            theme=args.theme,
+            palette=args.palette,
+            force=args.force,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -237,6 +273,10 @@ def main(argv: list[str] | None = None) -> int:
             html_res = audit_html_anti_slop(args.html)
             report["html_audit"] = html_res
             report["passed"] = report["passed"] and html_res["passed"]
+            if args.check_layout:
+                layout_res = audit_html_layout_headless(args.html, manifest_path=args.manifest)
+                report["layout_audit"] = layout_res
+                report["passed"] = report["passed"] and layout_res["passed"]
         if args.video is not None:
             ew = args.expected_width if args.expected_width > 0 else None
             eh = args.expected_height if args.expected_height > 0 else None
@@ -250,6 +290,17 @@ def main(argv: list[str] | None = None) -> int:
             report["passed"] = report["passed"] and vid_res["passed"]
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report["passed"] else 1
+
+    if args.command == "contact-sheet":
+        result = generate_contact_sheet(
+            video_path=args.video,
+            out_image=args.out,
+            cols=args.cols,
+            rows=args.rows,
+            tile_width=args.tile_width,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     return 1
 

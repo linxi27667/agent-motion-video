@@ -1,10 +1,15 @@
-"""agent-motion-video: Code-driven 30/60fps HTML5 Canvas + Headless Chromium/Edge film engine."""
+"""agent-motion-video: Code-driven 30/60fps HTML5 Canvas + Headless Chromium/Edge film & explainer engine."""
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
-from .audit import audit_html_anti_slop, audit_video_file
+from .audit import (
+    audit_html_anti_slop,
+    audit_html_layout_headless,
+    audit_video_file,
+    generate_contact_sheet,
+)
 from .beat_bgm import (
     DEFAULT_BAR_BEATS,
     DEFAULT_BEAT_OFFSET_SEC,
@@ -30,7 +35,7 @@ from .narration import (
     synthesize_tts_mp3,
     tighten_pcm_pauses_s16le,
 )
-from .templates import scaffold_project
+from .templates import SUPPORTED_PALETTES, scaffold_project
 
 __all__ = [
     "__version__",
@@ -41,13 +46,16 @@ __all__ = [
     "DEFAULT_RATE",
     "DEFAULT_SAMPLE_RATE",
     "DEFAULT_VOICE",
+    "SUPPORTED_PALETTES",
     "VIRAL_SHORT_RATE",
     "audit_html_anti_slop",
+    "audit_html_layout_headless",
     "audit_video_file",
     "build_atomic_scene_timeline",
     "build_beat_grid",
     "estimate_speaking_duration",
     "format_paced_tts_text",
+    "generate_contact_sheet",
     "group_subtitles",
     "mix_narration_and_bgm",
     "polish_voice_master_wav",

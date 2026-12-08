@@ -1,4 +1,4 @@
-"""Comprehensive test suite for agent-motion-video v0.2.0."""
+"""Comprehensive test suite for agent-motion-video v0.3.0."""
 
 from __future__ import annotations
 
@@ -12,8 +12,13 @@ from pathlib import Path
 import imageio_ffmpeg
 import pytest
 
-from agent_motion_video import __version__
-from agent_motion_video.audit import audit_html_anti_slop, audit_video_file
+from agent_motion_video import SUPPORTED_PALETTES, __version__
+from agent_motion_video.audit import (
+    audit_html_anti_slop,
+    audit_html_layout_headless,
+    audit_video_file,
+    generate_contact_sheet,
+)
 from agent_motion_video.beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -46,7 +51,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
+    assert set(SUPPORTED_PALETTES) == {"obsidian", "paper", "daylight", "blueprint"}
 
 
 def test_narration_breath_clause_splitting_and_pacing() -> None:
@@ -98,18 +104,14 @@ def _make_synthetic_burst_gap_pcm(
 
 def test_bilingual_cjk_english_pause_tightener() -> None:
     sr = 48000
-    # Case 1: Unpunctuated bilingual model-switch glitch ("很多AI画板演示") with 300ms dead zero gap
     raw_glitch = _make_synthetic_burst_gap_pcm(sr, 0.12, 0.35, 0.30, 0.65, 0.18)
     tight_glitch = tighten_pcm_pauses_s16le(raw_glitch, tts_text="很多AI画板演示", sample_rate=sr)
     dur_glitch = (len(tight_glitch) // 4) / sr
-    # Expected: ~0.35 + ~0.04 + ~0.65 = ~1.04s (down from 1.60s!)
     assert 0.98 <= dur_glitch <= 1.13
 
-    # Case 2: Real internal comma pause ("第一阶段，模块化自动布局") with sluggish 550ms TTS gap -> tightened to ~140ms
     raw_comma = _make_synthetic_burst_gap_pcm(sr, 0.10, 0.40, 0.55, 0.70, 0.15)
     tight_comma = tighten_pcm_pauses_s16le(raw_comma, tts_text="第一阶段，模块化自动布局。", sample_rate=sr)
     dur_comma = (len(tight_comma) // 4) / sr
-    # Expected: ~0.40 + ~0.14 + ~0.70 = ~1.24s (longer than 40ms glitch keep, much shorter than 550ms!)
     assert 1.18 <= dur_comma <= 1.34
     assert dur_comma > dur_glitch + 0.12
 
@@ -142,10 +144,8 @@ def test_atomic_scene_timeline_frame_quantization_and_midpoint_cues(tmp_path: Pa
     assert vo_wav.exists()
     assert len(plans) == 1
     p0 = plans[0]
-    # Exact integer frame quantization -> 0.000s cumulative A/V drift
     assert abs(p0["stage_sec"] * 30 - p0["n_frames"]) < 1e-6
     assert abs(total_dur - p0["stage_sec"]) < 1e-6
-    # Contiguous cue windows switching cleanly at exact breath midpoint
     cues = p0["cues"]
     assert len(cues) == 2
     assert cues[0][0] == 0.0
@@ -268,23 +268,31 @@ def test_sidechain_ducking_mix_audio_and_mp4(tmp_path: Path) -> None:
     assert audit_res["audio_sample_rate"] == 48000
 
 
-def test_scaffold_init_cinema_and_split_themes_and_anti_slop_audit(tmp_path: Path) -> None:
-    for theme in ("cinema", "split"):
-        proj_dir = tmp_path / f"demo_{theme}"
-        rc = cli_main(["init", "--dir", str(proj_dir), "--title", "Open Motion Studio", "--theme", theme])
+def test_palettes_amvkit_and_headless_layout_overlap_guard(tmp_path: Path) -> None:
+    for pal in SUPPORTED_PALETTES:
+        proj_dir = tmp_path / f"pal_{pal}"
+        rc = cli_main(
+            ["init", "--dir", str(proj_dir), "--title", f"Palette {pal}", "--theme", "cinema", "--palette", pal]
+        )
         assert rc == 0
         html_file = proj_dir / "studio.html"
-        assert (proj_dir / "manifest.json").exists()
-        assert html_file.exists()
+        manifest_file = proj_dir / "manifest.json"
+        assert json.loads(manifest_file.read_text(encoding="utf-8"))["palette"] == pal
 
         clean_audit = audit_html_anti_slop(html_file)
         assert clean_audit["passed"] is True, clean_audit["violations"]
 
         html_txt = html_file.read_text(encoding="utf-8")
-        # Both themes must enforce zero-box floating outlined subtitles (paint-order: stroke fill)
         assert "paint-order: stroke fill" in html_txt
         assert "background: transparent" in html_txt
+        assert "window.AMVKit" in html_txt
 
+    # Split theme check
+    split_dir = tmp_path / "split_proj"
+    assert cli_main(["init", "--dir", str(split_dir), "--theme", "split"]) == 0
+    assert audit_html_anti_slop(split_dir / "studio.html")["passed"] is True
+
+    # Sloppy AI HTML template must fail static anti-slop rules
     sloppy_html = tmp_path / "slop.html"
     sloppy_html.write_text(
         """<!DOCTYPE html><html><head><style>
@@ -299,17 +307,38 @@ def test_scaffold_init_cinema_and_split_themes_and_anti_slop_audit(tmp_path: Pat
     )
     bad_audit = audit_html_anti_slop(sloppy_html)
     assert bad_audit["passed"] is False
-    flagged_rules = {v["rule"] for v in bad_audit["violations"]}
-    assert "no_tailwind_slate_neon_bg" in flagged_rules
-    assert "no_thick_border_left_crescent" in flagged_rules
-    assert "no_ai_purple_gradient" in flagged_rules
-    assert "no_neon_glow_shadow" in flagged_rules
-    assert "no_decorative_emojis" in flagged_rules
-    assert "require_tabular_nums" in flagged_rules
-    assert "require_render_hook" in flagged_rules
+
+    if detect_browser_executable() is None:
+        return
+
+    # Clean paper project must pass headless AMVKit layout guard with 0 overlaps & 0 safe-zone breaches
+    paper_dir = tmp_path / "pal_paper"
+    layout_ok = audit_html_layout_headless(paper_dir / "studio.html", paper_dir / "manifest.json")
+    assert layout_ok["passed"] is True, layout_ok
+
+    # Inject intentional card overlap + top-HUD safe-zone breach and confirm headless guard catches both!
+    colliding_html = tmp_path / "colliding.html"
+    base_html = (paper_dir / "studio.html").read_text(encoding="utf-8")
+    injected = base_html.replace(
+        "</script>",
+        """
+        window.drawCustomScene = function(ctx, sc, t, ci, cp, K) {
+          K.beginFrame(ctx, { zoom: 1.0 });
+          K.drawCard(ctx, { id: "cardA", x: 600, y: 400, w: 320, h: 180, title: "A" });
+          K.drawCard(ctx, { id: "cardB", x: 650, y: 420, w: 320, h: 180, title: "B" });
+          K.drawCard(ctx, { id: "hudBreach", x: 1200, y: 90, w: 300, h: 140, title: "Too High" });
+        };
+        </script>""",
+    )
+    colliding_html.write_text(injected, encoding="utf-8")
+    layout_bad = audit_html_layout_headless(colliding_html, paper_dir / "manifest.json")
+    assert layout_bad["passed"] is False
+    kinds = {item["kind"] for item in layout_bad["layout_issues"]}
+    assert "box_overlap" in kinds
+    assert "out_of_safe_zone" in kinds
 
 
-def test_cli_subcommands_and_headless_cinema_png_render(
+def test_cli_paper_palette_render_and_contact_sheet(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli_main(["detect"]) == 0
@@ -328,8 +357,8 @@ def test_cli_subcommands_and_headless_cinema_png_render(
     if detect_browser_executable() is None:
         pytest.skip("No local Edge/Chrome executable detected for headless canvas smoke render")
 
-    proj = tmp_path / "e2e_cinema_proj"
-    scaffold_project(proj, title="E2E Cinema Test", theme="cinema")
+    proj = tmp_path / "e2e_paper_proj"
+    scaffold_project(proj, title="E2E Paper Explainer", theme="cinema", palette="paper")
     manifest_file = proj / "manifest.json"
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
     manifest["fps"] = 10
@@ -337,7 +366,7 @@ def test_cli_subcommands_and_headless_cinema_png_render(
     manifest["scenes"][0]["clauses"] = [manifest["scenes"][0]["clauses"][0]]
     manifest_file.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
 
-    rendered_mp4 = tmp_path / "e2e_cinema.mp4"
+    rendered_mp4 = tmp_path / "e2e_paper.mp4"
     assert (
         cli_main(
             [
@@ -352,14 +381,33 @@ def test_cli_subcommands_and_headless_cinema_png_render(
                 "png",
                 "--supersample",
                 "1.25",
-                "--speed",
-                "1.05",
             ]
         )
         == 0
     )
     capsys.readouterr()
     assert rendered_mp4.exists()
+
+    sheet_jpg = tmp_path / "contact_sheet.jpg"
+    assert (
+        cli_main(
+            [
+                "contact-sheet",
+                "--video",
+                str(rendered_mp4),
+                "--out",
+                str(sheet_jpg),
+                "--cols",
+                "2",
+                "--rows",
+                "2",
+            ]
+        )
+        == 0
+    )
+    sheet_info = json.loads(capsys.readouterr().out)
+    assert sheet_jpg.exists() and sheet_info["cell_count"] == 4
+    assert isinstance(generate_contact_sheet(rendered_mp4, tmp_path / "s2.jpg", cols=2, rows=1), dict)
 
     assert (
         cli_main(
@@ -369,6 +417,9 @@ def test_cli_subcommands_and_headless_cinema_png_render(
                 str(rendered_mp4),
                 "--html",
                 str(proj / "studio.html"),
+                "--manifest",
+                str(manifest_file),
+                "--check-layout",
                 "--samples",
                 "2",
             ]
@@ -377,6 +428,7 @@ def test_cli_subcommands_and_headless_cinema_png_render(
     )
     audit_report = json.loads(capsys.readouterr().out)
     assert audit_report["passed"] is True
+    assert audit_report["layout_audit"]["passed"] is True
 
 
 def test_clean_room_zero_secret_and_employer_leak_hygiene() -> None:

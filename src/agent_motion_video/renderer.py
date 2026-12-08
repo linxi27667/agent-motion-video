@@ -147,13 +147,25 @@ def detect_environment() -> dict:
     }
 
 
-def _resolve_cue_at(cues: list[tuple[float, float, str]], t_sec: float) -> tuple[str, float]:
-    """Return (sub_html, cue_elapsed_sec) for timestamp t_sec within a stage."""
-    for cs, ce, sh in cues:
+def _resolve_cue_at(
+    cues: list[tuple[float, float, str]],
+    t_sec: float,
+    stage_sec: float,
+) -> tuple[str, float, int, float]:
+    """Return (sub_html, cue_elapsed_sec, cue_index, cue_progress) for timestamp t_sec."""
+    for idx, (cs, ce, sh) in enumerate(cues):
         if cs <= t_sec < ce:
-            return sh, max(0.0, t_sec - cs)
-    last_cs, _, last_sh = cues[-1]
-    return last_sh, max(0.0, t_sec - last_cs)
+            eff_end = min(ce, stage_sec) if ce > stage_sec else ce
+            span = max(0.05, eff_end - cs)
+            elapsed = max(0.0, t_sec - cs)
+            prog = min(1.0, elapsed / span)
+            return sh, elapsed, idx, prog
+    last_idx = len(cues) - 1
+    last_cs, last_ce, last_sh = cues[-1]
+    eff_end = min(last_ce, stage_sec) if last_ce > stage_sec else last_ce
+    span = max(0.05, eff_end - last_cs)
+    elapsed = max(0.0, t_sec - last_cs)
+    return last_sh, elapsed, last_idx, min(1.0, elapsed / span)
 
 
 def _render_stage_chunk_worker(task: dict) -> str:
@@ -210,6 +222,7 @@ def _render_stage_chunk_worker(task: dict) -> str:
     film_id = manifest.get("film_id")
     sk = plan["scene_key"]
     n_frames = plan["n_frames"]
+    stage_sec = float(plan.get("stage_sec", n_frames / max(1, fps)))
     start_f = plan["start_frame"]
     cues = plan["cues"]
 
@@ -245,16 +258,16 @@ def _render_stage_chunk_worker(task: dict) -> str:
                 t_sec = f_idx / fps
                 t_local = f_idx / max(1, n_frames - 1)
                 gp = (start_f + f_idx) / max(1, total_frames - 1)
-                sub_html, cue_elapsed = _resolve_cue_at(cues, t_sec)
+                sub_html, cue_elapsed, cue_idx, cue_prog = _resolve_cue_at(cues, t_sec, stage_sec)
                 if film_id:
                     page.evaluate(
-                        "([fid, sk, t, sub, gp, ce]) => window.renderSceneFrame(fid, sk, t, sub, gp, ce)",
-                        [film_id, sk, t_local, sub_html, gp, cue_elapsed],
+                        "([fid, sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(fid, sk, t, sub, gp, ce, ci, cp)",
+                        [film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog],
                     )
                 else:
                     page.evaluate(
-                        "([sk, t, sub, gp, ce]) => window.renderSceneFrame(sk, t, sub, gp, ce)",
-                        [sk, t_local, sub_html, gp, cue_elapsed],
+                        "([sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(sk, t, sub, gp, ce, ci, cp)",
+                        [sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog],
                     )
                 if capture == "png":
                     frame_bytes = page.screenshot(type="png")

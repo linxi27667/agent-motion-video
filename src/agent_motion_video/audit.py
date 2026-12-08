@@ -1,13 +1,16 @@
-"""Frame quality verifier and HTML anti-AI-slop design auditor."""
+"""Frame quality verifier, HTML anti-AI-slop auditor, headless AMVKit layout overlap checker, and contact-sheet builder."""
 
 from __future__ import annotations
 
+import json
 import math
+import platform
 import re
 import subprocess
 from pathlib import Path
 
 import imageio_ffmpeg
+from playwright.sync_api import sync_playwright
 
 _BG_SLATE_NEON_RE = re.compile(
     r"background(?:-color)?\s*:\s*[^;{}]*(?:#0f172a|#1e1b4b|#312e81)",
@@ -43,28 +46,28 @@ def audit_html_anti_slop(html_path: Path) -> dict:
         violations.append(
             {
                 "rule": "no_tailwind_slate_neon_bg",
-                "message": "Detected Tailwind dark-blue/indigo (#0F172A/#1E1B4B) background card; use #FFFFFF Swiss flat-white or #0E1013 ISA-101 neutral charcoal.",
+                "message": "Detected Tailwind dark-blue/indigo (#0F172A/#1E1B4B) background card; use semantic palettes (#080A0D, #FAF8F5, #F3F6FA, #0B192C) or #FFFFFF.",
             }
         )
     if _THICK_BORDER_LEFT_RE.search(text):
         violations.append(
             {
                 "rule": "no_thick_border_left_crescent",
-                "message": "Detected thick border-left (>=3px) callout crescent; use crisp 1px solid hairline grids.",
+                "message": "Detected thick border-left (>=3px) callout crescent; use crisp 1-2px full borders.",
             }
         )
     if _PURPLE_GRADIENT_RE.search(text):
         violations.append(
             {
                 "rule": "no_ai_purple_gradient",
-                "message": "Detected purple/magenta linear-gradient; stick to single functional accent (#1677FF).",
+                "message": "Detected purple/magenta linear-gradient; stick to restrained semantic accents.",
             }
         )
     if _NEON_GLOW_SHADOW_RE.search(text):
         violations.append(
             {
                 "rule": "no_neon_glow_shadow",
-                "message": "Detected large neon glow box-shadow (>=16px blur).",
+                "message": "Detected large neon glow box-shadow (>=16px blur at 0 0 offset).",
             }
         )
     if _DECORATIVE_EMOJI_RE.search(text):
@@ -97,6 +100,105 @@ def audit_html_anti_slop(html_path: Path) -> dict:
     }
 
 
+def audit_html_layout_headless(
+    html_path: Path,
+    manifest_path: Path | None = None,
+) -> dict:
+    """Run headless browser across scenes/cues to catch JS runtime errors, AMVKit overlaps, and safe-zone breaches."""
+    from .renderer import detect_browser_executable
+
+    html_path = Path(html_path).resolve()
+    browser_exe = detect_browser_executable()
+    if browser_exe is None:
+        return {
+            "file": str(html_path),
+            "skipped_no_browser": True,
+            "passed": True,
+            "js_errors": [],
+            "layout_issues": [],
+        }
+
+    manifest: dict = {}
+    if manifest_path is not None and Path(manifest_path).exists():
+        manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    elif (html_path.parent / "manifest.json").exists():
+        manifest = json.loads((html_path.parent / "manifest.json").read_text(encoding="utf-8"))
+
+    width = int(manifest.get("width", 1920))
+    height = int(manifest.get("height", 1080))
+    scenes = manifest.get("scenes") or [{"key": "default_scene", "clauses": [{"sub": "Test"}]}]
+
+    launch_args = ["--hide-scrollbars", "--mute-audio"]
+    if platform.system() == "Linux":
+        launch_args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+
+    js_errors: list[str] = []
+    layout_issues: list[dict] = []
+    checked_frames = 0
+
+    with sync_playwright() as pw_ctx:
+        browser = pw_ctx.chromium.launch(executable_path=browser_exe, headless=True, args=launch_args)
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+        page.on("pageerror", lambda exc: js_errors.append(str(exc)))
+        page.goto(html_path.as_uri(), wait_until="load")
+
+        if manifest:
+            page.evaluate(
+                "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",
+                manifest,
+            )
+
+        for s_i, sc in enumerate(scenes):
+            sk = sc.get("key", f"scene_{s_i}")
+            clauses = sc.get("clauses") or sc.get("subtitles") or ["Sample"]
+            n_cues = max(1, len(clauses))
+            for c_i in range(n_cues):
+                for cp in (0.25, 0.85):
+                    t_local = min(1.0, (c_i + cp) / n_cues)
+                    gp = (s_i + t_local) / max(1, len(scenes))
+                    sub_item = clauses[c_i]
+                    sub_h = sub_item.get("sub", "") if isinstance(sub_item, dict) else str(sub_item)
+                    page.evaluate(
+                        "([sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(sk, t, sub, gp, ce, ci, cp)",
+                        [sk, t_local, sub_h, gp, cp * 1.5, c_i, cp],
+                    )
+                    checked_frames += 1
+                    diag = page.evaluate(
+                        "() => (window.AMVKit && typeof window.AMVKit.getDiagnostics === 'function') ? window.AMVKit.getDiagnostics() : null"
+                    )
+                    if diag:
+                        if diag.get("overlap_count", 0) > 0:
+                            layout_issues.append(
+                                {
+                                    "scene": sk,
+                                    "cue_index": c_i,
+                                    "t_local": round(t_local, 3),
+                                    "kind": "box_overlap",
+                                    "details": diag["overlaps"],
+                                }
+                            )
+                        if diag.get("out_of_safe_count", 0) > 0:
+                            layout_issues.append(
+                                {
+                                    "scene": sk,
+                                    "cue_index": c_i,
+                                    "t_local": round(t_local, 3),
+                                    "kind": "out_of_safe_zone",
+                                    "details": diag["out_of_safe"],
+                                }
+                            )
+        browser.close()
+
+    return {
+        "file": str(html_path),
+        "checked_frames": checked_frames,
+        "passed": len(js_errors) == 0 and len(layout_issues) == 0,
+        "js_errors": js_errors,
+        "layout_issue_count": len(layout_issues),
+        "layout_issues": layout_issues,
+    }
+
+
 def _parse_ppm_stats(ppm_bytes: bytes) -> dict:
     """Parse binary P6 PPM frame bytes and compute luminance mean & std-dev."""
     if not ppm_bytes.startswith(b"P6"):
@@ -122,14 +224,12 @@ def _parse_ppm_stats(ppm_bytes: bytes) -> dict:
         raise ValueError("Incomplete PPM header")
     width = int(tokens[0])
     height = int(tokens[1])
-    # Skip single whitespace byte after maxval
     idx += 1
     payload = ppm_bytes[idx:]
     expected_len = width * height * 3
     if len(payload) < expected_len:
         raise ValueError(f"Truncated PPM payload ({len(payload)} < {expected_len})")
 
-    # Stride-sample ~12,000 pixels for fast, exact luminance statistics
     total_px = width * height
     stride = max(1, total_px // 12000) * 3
     samples: list[float] = []
@@ -274,4 +374,64 @@ def audit_video_file(
         "sampled_frames": sampled_frames,
         "passed": len(issues) == 0,
         "issues": issues,
+    }
+
+
+def generate_contact_sheet(
+    video_path: Path,
+    out_image: Path,
+    cols: int = 4,
+    rows: int = 4,
+    tile_width: int = 480,
+    ffmpeg_exe: str | None = None,
+) -> dict:
+    """Build a cols x rows keyframe contact sheet image across the full MP4 timeline for instant visual QA."""
+    if cols < 1 or rows < 1:
+        raise ValueError(f"cols and rows must be >= 1, got {cols}x{rows}")
+    exe = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
+    video_path = Path(video_path).resolve()
+    out_image = Path(out_image).resolve()
+    out_image.parent.mkdir(parents=True, exist_ok=True)
+
+    if not video_path.exists():
+        raise FileNotFoundError(f"Video file not found: {video_path}")
+
+    proc = subprocess.run(
+        [exe, "-i", str(video_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    duration_sec = 1.0
+    for line in proc.stderr.splitlines():
+        if "Duration:" in line:
+            raw = line.split("Duration:", 1)[1].split(",", 1)[0].strip()
+            parts = raw.split(":")
+            if len(parts) == 3:
+                duration_sec = max(0.1, int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2]))
+                break
+
+    total_cells = cols * rows
+    sample_fps = total_cells / max(0.2, duration_sec)
+    vf = f"fps={sample_fps:.6f},scale={tile_width}:-1:flags=lanczos,tile={cols}x{rows}"
+    cmd = [exe, "-y", "-i", str(video_path), "-vf", vf, "-frames:v", "1"]
+    if out_image.suffix.lower() in {".jpg", ".jpeg"}:
+        cmd.extend(["-q:v", "2"])
+    cmd.append(str(out_image))
+
+    res = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
+    if res.returncode != 0 or not out_image.exists():
+        raise RuntimeError(f"Failed generating contact sheet: {res.stderr[-500:]}")
+
+    timestamps = [round(((i + 0.5) / total_cells) * duration_sec, 2) for i in range(total_cells)]
+    return {
+        "video": str(video_path),
+        "contact_sheet": str(out_image),
+        "grid": f"{cols}x{rows}",
+        "cell_count": total_cells,
+        "duration_sec": round(duration_sec, 3),
+        "cell_timestamps_sec": timestamps,
+        "size_bytes": out_image.stat().st_size,
     }

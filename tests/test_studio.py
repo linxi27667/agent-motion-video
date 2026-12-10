@@ -8,6 +8,7 @@ import pytest
 from agent_motion_video.audit import audit_html_layout_headless
 from agent_motion_video.authoring import scaffold_studio, validate_studio
 from agent_motion_video.renderer import detect_browser_executable
+from agent_motion_video.templates import build_default_manifest
 
 
 def test_studio_scaffold_preserves_existing_shots_and_rejects_duplicate_keys(tmp_path: Path) -> None:
@@ -22,6 +23,10 @@ def test_studio_scaffold_preserves_existing_shots_and_rejects_duplicate_keys(tmp
     scaffold_studio(project, "New film", "9:16")
     manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
     assert (manifest["width"], manifest["height"]) == (1080, 1920)
+    legacy_demo = build_default_manifest()
+    assert manifest["tts"] == legacy_demo["tts"]
+    assert manifest["bgm"] == legacy_demo["bgm"]
+    assert manifest["render"]["speed"] == legacy_demo["render"]["speed"]
     with pytest.raises(ValueError, match="at least one scene"):
         validate_studio(manifest)
 
@@ -63,3 +68,21 @@ def test_studio_audit_checks_matching_shots_and_subtitle_length(tmp_path: Path) 
     manifest["scenes"][0]["clauses"][0]["sub"] = "你好"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     assert audit_html_layout_headless(studio_path, manifest_path)["passed"]
+
+    (tmp_path / "shots.js").write_text(
+        """
+        window.shots = { opening({ctx}) {
+          ctx.translate(497, 1640);
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = "62px sans-serif";
+          ctx.fillText("Canvas caption", 0, 0);
+          ctx.fillText("Outside", -610, -1100);
+        }};
+        """,
+        encoding="utf-8",
+    )
+    collisions = audit_html_layout_headless(studio_path, manifest_path)
+    assert not collisions["passed"]
+    kinds = {issue["kind"] for issue in collisions["layout_issues"]}
+    assert {"canvas_text_over_subtitle", "canvas_text_out_of_frame"} <= kinds

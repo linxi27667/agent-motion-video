@@ -10,7 +10,9 @@ uv run amv detect
 uv run amv author --dir ./film --title "你想讲清楚的问题" --aspect 9:16
 ```
 
-`author` 创建空白工作室。它默认输出 1080×1920 和 30fps，使用原速口播，配乐由创作者决定。横屏用 `--aspect 16:9`。机器只有 Playwright 时，可用 `uv run playwright install chromium` 安装渲染浏览器。配音默认使用联网的 Edge TTS，离线排片可传 `--tts-mode silent`。
+`author` 创建空白工作室。可用 `--aspect 16:9` 输出 1920×1080 横屏，或用 `--aspect 9:16` 输出 1080×1920 竖屏，两者均为 30fps。默认用云希旁白（`zh-CN-YunxiNeural`），先把画面和口播按 1.05 倍同步调速，再按原速混入随项目附带的配乐。机器只有 Playwright 时，可用 `uv run playwright install chromium` 安装渲染浏览器。配音默认使用联网的 Edge TTS，离线排片可传 `--tts-mode silent`。
+
+只有明确需要改听感时，才在 manifest 里设置 `tts.voice`、`tts.rate`、`render.speed` 或 `bgm`。已存在的项目参数按原值读取。要导出纯配音版，可用 `--voice-only-out`；单次关配乐可用 `--no-bgm`。
 
 1. **先写分镜。** 用一句话写清观众看完会明白什么。逐幕定下观众先看见的动作、它要证明什么、切到下一幕的理由。可用实物特写、插画、实拍素材、实验过程或图解。需要比较时，用同一视觉参照物串起前后。
 2. **把旁白和画面对齐。** 在 `manifest.json` 的 `scenes` 中为每幕写唯一的 `key`，并为每句填 `{"tts": "实际口播", "sub": "屏幕短字幕"}`。字幕使用纯文本。把具体动作安排在它对应的 `cueIndex`。画面能传达的细节可以少念一句。
@@ -38,18 +40,20 @@ uv run amv contact-sheet --video ./film/final.mp4 --out ./film/frames.jpg --cols
 uv run amv audit --video ./film/final.mp4 --expected-width 1080 --expected-height 1920
 ```
 
-抽帧预检会试跑场景，识别 JavaScript 错误、字幕行数溢出和低运动量。低运动量提示需要结合叙事判断。Canvas 原创图形的遮挡、构图和可读性要看关键帧及成片。横版视频用 `1920×1080` 参数验收。
+抽帧预检会试跑场景，识别 JavaScript 错误、字幕行数溢出、Canvas 文字越界或压住字幕，以及低运动量。文字检测基于抽样帧中的绘制边界。镜框遮文字、构图和动作与旁白的因果关系仍需用成片确认。横版视频用 `1920×1080` 参数验收。
 
 ### 复现样片
 
-[《电梯明明在上升，为什么你反而变轻？》](examples/elevator/) 用轿厢运动、电子秤特写、受力图和同步曲线解释超重与失重。所有画面由仓库内代码生成。
+[《浴室镜子为什么会起雾？》](examples/mirror/) 横屏样片用浴室全景、冷镜面近景、反射对照和局部擦拭解释凝结，沿用默认云希和配乐。最后一幕用同一个倒影和逐步缩小的雾层验证擦拭效果。可把下列命令用于其他画幅的独立分镜项目。
 
 ```powershell
-uv run amv author --dir ./elevator --title "电梯为什么会让你变轻？"
-Copy-Item examples/elevator/manifest.json,examples/elevator/shots.js -Destination ./elevator
-uv run amv audit --manifest ./elevator/manifest.json --check-layout --check-motion
-uv run amv render --manifest ./elevator/manifest.json --out ./elevator/final.mp4 --workers 2
+uv run amv author --dir ./mirror --title "浴室镜子为什么会起雾？" --aspect 16:9
+Copy-Item examples/mirror/manifest.json,examples/mirror/shots.js -Destination ./mirror
+uv run amv audit --manifest ./mirror/manifest.json --check-layout --check-motion
+uv run amv render --manifest ./mirror/manifest.json --out ./mirror/final.mp4 --capture png --workers 2
 ```
+
+此前的[电梯竖屏样片](examples/elevator/)保留自己的声音配置。
 
 ## 内置演示和现有项目
 

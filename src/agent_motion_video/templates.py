@@ -11,7 +11,7 @@ from .beat_bgm import (
     DEFAULT_BREATHER_LIFT_DB,
     DEFAULT_UNDER_VOICE_DB,
 )
-from .narration import DEFAULT_RATE, DEFAULT_VOICE
+from .narration import DEFAULT_PLAYBACK_SPEED, DEFAULT_RATE, DEFAULT_VOICE
 
 SUPPORTED_PALETTES = (
     "obsidian",
@@ -27,6 +27,29 @@ SUPPORTED_PALETTES = (
 )
 SUPPORTED_THEMES = ("vibe", "cinema", "split")
 SUPPORTED_ASPECTS = ("16:9", "9:16")
+
+
+def default_audio_settings() -> dict:
+    """Return the shared signature narration and mix settings for a new film."""
+    return {
+        "tts": {
+            "voice": DEFAULT_VOICE,
+            "rate": DEFAULT_RATE,
+            "lead_in_sec": 0.20,
+            "tail_pad_sec": 0.48,
+        },
+        "bgm": {
+            "enabled": True,
+            "mode": "bundled",
+            "start_sec": 0.0,
+            "beat_sec": DEFAULT_BEAT_SEC,
+            "offset_sec": DEFAULT_BEAT_OFFSET_SEC,
+            "under_voice_db": DEFAULT_UNDER_VOICE_DB,
+            "breather_lift_db": DEFAULT_BREATHER_LIFT_DB,
+            "vocal_pocket_eq": True,
+        },
+    }
+
 
 def build_default_manifest(
     title: str = "Code-Driven Product Demo",
@@ -65,24 +88,9 @@ def build_default_manifest(
             "supersample": 1.5 if is_fullstage else 1.0,
             "crf": 15 if is_fullstage else 18,
             "workers": 1,
-            "speed": 1.05,
+            "speed": DEFAULT_PLAYBACK_SPEED,
         },
-        "tts": {
-            "voice": DEFAULT_VOICE,
-            "rate": DEFAULT_RATE,
-            "lead_in_sec": 0.20,
-            "tail_pad_sec": 0.48,
-        },
-        "bgm": {
-            "enabled": True,
-            "mode": "bundled",
-            "start_sec": 0.0,
-            "beat_sec": DEFAULT_BEAT_SEC,
-            "offset_sec": DEFAULT_BEAT_OFFSET_SEC,
-            "under_voice_db": DEFAULT_UNDER_VOICE_DB,
-            "breather_lift_db": DEFAULT_BREATHER_LIFT_DB,
-            "vocal_pocket_eq": True,
-        },
+        **default_audio_settings(),
         "scenes": [
             {
                 "key": "intro_architecture",

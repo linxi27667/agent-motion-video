@@ -36,6 +36,7 @@ from .beat_bgm import (
     synthesize_vibe_bgm_wav,
 )
 from .narration import (
+    DEFAULT_PLAYBACK_SPEED,
     DEFAULT_RATE,
     DEFAULT_SAMPLE_RATE,
     DEFAULT_VOICE,
@@ -377,7 +378,7 @@ def render_project(
 
     crf = int(render_cfg.get("crf", 15 if effective_capture == "png" else 18))
     effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
-    effective_speed = float(speed if speed is not None else render_cfg.get("speed", 1.05))
+    effective_speed = float(speed if speed is not None else render_cfg.get("speed", DEFAULT_PLAYBACK_SPEED))
 
     tts_cfg = manifest.get("tts") or manifest.get("audio", {})
     voice = tts_cfg.get("voice", DEFAULT_VOICE)
@@ -664,6 +665,8 @@ def render_project(
             "bgm_source": str(bgm_source) if bgm_source else None,
             "bgm_start_sec": round(effective_bgm_start, 3) if bgm_enabled else None,
             "tts_mode": tts_mode,
+            "tts_voice": voice if tts_mode == "edge" else None,
+            "tts_rate": rate if tts_mode == "edge" else None,
             "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 3),
             "render_wall_sec": round(time.time() - t_start, 2),
         }

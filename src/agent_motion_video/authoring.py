@@ -6,7 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from .templates import SUPPORTED_ASPECTS
+from .narration import DEFAULT_PLAYBACK_SPEED
+from .templates import SUPPORTED_ASPECTS, default_audio_settings
 
 _STUDIO_HTML = Path(__file__).with_name("assets") / "studio.html"
 STUDIO_FORMAT = "amv-studio-1"
@@ -26,8 +27,8 @@ def scaffold_studio(target_dir: Path, title: str, aspect: str) -> dict:
                 "height": height,
                 "fps": 30,
                 "sync_mode": "atomic",
-                "render": {"speed": 1.0},
-                "bgm": {"enabled": False},
+                "render": {"speed": DEFAULT_PLAYBACK_SPEED},
+                **default_audio_settings(),
                 "scenes": [],
             },
             ensure_ascii=False,

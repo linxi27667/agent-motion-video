@@ -16,6 +16,8 @@ from .authoring import STUDIO_FORMAT, validate_studio
 from .narration import normalize_scene_clauses
 from .stage import load_stage, step_frame
 
+_CANVAS_TEXT_AUDIT_JS = Path(__file__).with_name("assets") / "canvas_text_audit.js"
+
 _BG_SLATE_NEON_RE = re.compile(
     r"background(?:-color)?\s*:\s*[^;{}]*(?:#0f172a|#1e1b4b|#312e81)",
     re.IGNORECASE,
@@ -182,6 +184,9 @@ def audit_html_layout_headless(
                 "layout_issues": [], "scene_motion": [], "checked_frames": 0,
             }
 
+        if is_studio:
+            page.evaluate(_CANVAS_TEXT_AUDIT_JS.read_text(encoding="utf-8"))
+
         for s_i, sc in enumerate(scenes):
             sk = sc.get("key", f"scene_{s_i}")
             clause_specs = normalize_scene_clauses(
@@ -194,12 +199,15 @@ def audit_html_layout_headless(
             best_active_ratio = 0.0
             best_mean_delta = 0.0
 
+            cue_samples = (0.0, 0.22, 0.52, 0.85, 1.0) if is_studio else (0.22, 0.52, 0.85)
             for c_i in range(n_cues):
                 cue_grids: list[list[int]] = []
-                for cp in (0.22, 0.52, 0.85):
+                for cp in cue_samples:
                     t_local = min(1.0, (c_i + cp) / n_cues)
                     gp = (s_i + t_local) / max(1, len(scenes))
                     try:
+                        if is_studio:
+                            page.evaluate("() => window.resetStudioCanvasTextAudit?.()")
                         step_frame(page, manifest.get("film_id"), sk, t_local, subtitles[c_i], gp, cp * 1.5, c_i, cp)
                     except Exception as eval_exc:
                         err_msg = f"[{sk} cue={c_i} t={t_local:.2f}] {eval_exc}"
@@ -207,8 +215,14 @@ def audit_html_layout_headless(
                             js_errors.append(err_msg)
                         continue
                     checked_frames += 1
-                    if is_studio and page.evaluate("() => window.studioSubtitleOverflow?.()"):
-                        layout_issues.append({"scene": sk, "cue_index": c_i, "kind": "subtitle_exceeds_two_lines"})
+                    if is_studio:
+                        issues = page.evaluate("""() => {
+                            const issues = window.getStudioCanvasTextIssues?.() ?? [];
+                            if (window.studioSubtitleOverflow?.()) issues.push({kind: "subtitle_exceeds_two_lines"});
+                            return issues;
+                        }""")
+                        for issue in issues:
+                            layout_issues.append({"scene": sk, "cue_index": c_i, "t_local": round(t_local, 3), **issue})
 
                     diag = page.evaluate(
                         "() => (window.AMVKit && typeof window.AMVKit.getDiagnostics === 'function') ? window.AMVKit.getDiagnostics() : null"

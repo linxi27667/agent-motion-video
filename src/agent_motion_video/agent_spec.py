@@ -7,6 +7,7 @@ freeform HTML5 2D Canvas freedom rules, and SafeZone/Motion gate constraints.
 
 from __future__ import annotations
 
+from . import __version__
 from .director import (
     NARRATIVE_ARCHETYPES,
     PALETTE_SCENE_CATALOG,
@@ -36,7 +37,8 @@ def build_agent_authoring_spec(
 
     return {
         "engine": "agent-motion-video",
-        "version": "0.7.1",
+        "version": __version__,
+        "original_studio": "Use amv author and the README Original films workflow for custom shots.",
         "topic": topic or None,
         "recommended_theme": direction["recommended_theme"] if topic else theme,
         "recommended_palette": resolved_palette,

@@ -24,6 +24,7 @@ from pathlib import Path
 import imageio_ffmpeg
 from playwright.sync_api import sync_playwright
 
+from .authoring import validate_studio
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -49,6 +50,7 @@ from .narration import (
     synthesize_tts_mp3,
     write_silent_wav,
 )
+from .stage import load_stage, step_frame
 
 
 @dataclass
@@ -238,19 +240,11 @@ def _render_stage_chunk_worker(task: dict) -> str:
             viewport={"width": width, "height": height},
             device_scale_factor=supersample,
         )
-        page.goto(studio_html.as_uri(), wait_until="load")
-        page.evaluate(
-            "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",
-            manifest,
-        )
-        init_json_rel = manifest.get("init_data_json")
-        if init_json_rel:
-            payload = json.loads((project_dir / init_json_rel).read_text(encoding="utf-8"))
-            hook = manifest.get("init_hook", "initBoards")
-            page.evaluate(
-                "([fn, data]) => { if (typeof window[fn] === 'function') window[fn](data); }",
-                [hook, payload],
-            )
+        page_errors: list[str] = []
+        page.on("pageerror", lambda error: page_errors.append(str(error)))
+        load_stage(page, studio_html, manifest, project_dir)
+        if page_errors:
+            raise RuntimeError(f"Studio setup failed: {page_errors[0]}")
 
         proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
@@ -262,21 +256,18 @@ def _render_stage_chunk_worker(task: dict) -> str:
                 t_local = f_idx / max(1, n_frames - 1)
                 gp = (start_f + f_idx) / max(1, total_frames - 1)
                 sub_html, cue_elapsed, cue_idx, cue_prog = _resolve_cue_at(cues, t_sec, stage_sec)
-                if film_id:
-                    page.evaluate(
-                        "([fid, sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(fid, sk, t, sub, gp, ce, ci, cp)",
-                        [film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog],
-                    )
-                else:
-                    page.evaluate(
-                        "([sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(sk, t, sub, gp, ce, ci, cp)",
-                        [sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog],
-                    )
+                step_frame(page, film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog)
+                if page_errors:
+                    raise RuntimeError(f"Scene {sk}, frame {f_idx}: {page_errors[0]}")
                 if capture == "png":
                     frame_bytes = page.screenshot(type="png")
                 else:
                     frame_bytes = page.screenshot(type="jpeg", quality=jpeg_quality)
                 proc.stdin.write(frame_bytes)
+        except BaseException:
+            proc.kill()
+            proc.communicate()
+            raise
         finally:
             proc.stdin.close()
 
@@ -361,6 +352,7 @@ def render_project(
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    validate_studio(manifest)
     project_dir = manifest_path.parent
     studio_html = (project_dir / manifest.get("studio_html", "studio.html")).resolve()
     if not studio_html.exists():

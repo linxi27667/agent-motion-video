@@ -1,23 +1,4 @@
-"""Borderless 'Vibe Knowledge Cinema' (`--theme vibe`) HTML5 Canvas template & generative art operators.
-
-Distills the visual and narrative grammar of viral 'Vibe知识大赏' & kinetic-typography knowledge films:
-  1. Zero dashboard HUD chrome — 100% pure edge-to-edge story stage (`16:9` 1920x1080 or `9:16` 1080x1920)
-     with optional whisper-subtle monospace formula watermark and literary serif subtitles (`top` or `bottom`).
-  2. 4 dedicated Vibe art atmospheres (`theater`, `cosmos`, `reticle`, `warmnet`) + 4 classic palettes.
-  3. 10 generative & theatrical visual operators on `window.AMVKit` (`window.K`):
-     - `beginVibeStage` (45° warm volumetric spotlight + dust motes / rotating precision radar reticle / deep cosmos)
-     - `scrambleText` & `drawHeroTitle` (giant kinetic title + crimson/gold neon bloom + monospace cipher decode)
-     - `drawSplitStatement` (upper premise + negative-space focal metaphor + delayed lower punchline)
-     - `drawGlowOrb` (additive-blend `lighter` multi-pass radial bloom star/entity nodes)
-     - `drawEpicycles` (nested hairline Fourier harmonic circles + additive-bloom golden comet trail)
-     - `drawBranchingNet` (luminous timeline trunk + fracture spark + giant serif background stamp + branching star net)
-     - `drawStickActor`, `drawTactileSheet`, `drawSpiralStair` (minimalist chalk line-art actor, tilted sheet, 3D spiral)
-     - `drawAbyssCoils` (borderless floating copper coils + dielectric dust chasm blocking HV arcs + glowing flux waves)
-"""
-
-from __future__ import annotations
-
-VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
@@ -426,7 +407,7 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
 
     scrambleText(target, progress, seedOffset) {
       const p = clamp(progress, 0, 1);
-      const glyphs = "01#%*+=-:/\\ΔΣΩ<>";
+      const glyphs = "01#%*+=-:/\ΔΣΩ<>";
       const chars = String(target || "").split("");
       const seedBase = seedOffset || 0;
       return chars.map((ch, idx) => {
@@ -1599,4 +1580,3 @@ VIBE_CINEMA_HTML_TEMPLATE = """<!DOCTYPE html>
 </script>
 </body>
 </html>
-"""

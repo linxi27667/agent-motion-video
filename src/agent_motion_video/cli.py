@@ -15,6 +15,7 @@ from .audit import (
     audit_video_file,
     generate_contact_sheet,
 )
+from .authoring import scaffold_studio
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -255,12 +256,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_dir.add_argument("--topic", required=True, help="Video topic, question, or system to explain.")
     p_dir.add_argument("--aspect", choices=list(SUPPORTED_ASPECTS), default="16:9", help="Aspect ratio.")
 
+    p_author = sub.add_parser("author", help="Create a blank studio for original scripts and custom shots.")
+    p_author.add_argument("--dir", required=True, type=Path, help="Project directory.")
+    p_author.add_argument("--title", required=True, help="Film title.")
+    p_author.add_argument("--aspect", choices=SUPPORTED_ASPECTS, default="9:16")
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "author":
+        try:
+            result = scaffold_studio(args.dir, args.title, args.aspect)
+        except FileExistsError as exc:
+            parser.error(f"Studio files already exist. Choose a new directory: {exc.filename}")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     if args.command == "detect":
         result = detect_environment()
@@ -337,8 +351,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "audit":
+        if args.html is None and args.manifest and args.video is None:
+            manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+            args.html = args.manifest.parent / manifest.get("studio_html", "studio.html")
         if args.video is None and args.html is None:
-            parser.error("audit requires at least one of --video or --html")
+            parser.error("audit requires --manifest, --html or --video")
         report: dict = {"passed": True}
         if args.html is not None:
             html_res = audit_html_anti_slop(args.html)

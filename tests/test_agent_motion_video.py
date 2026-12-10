@@ -52,7 +52,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_exposed() -> None:
-    assert __version__ == "0.7.1"
+    assert __version__ == "0.8.0"
     assert set(SUPPORTED_PALETTES) == {
         "obsidian",
         "paper",
@@ -519,7 +519,7 @@ def test_cli_paper_palette_render_and_contact_sheet(
 def test_v06_living_circuit_actors_and_agent_spec_contract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["spec", "--theme", "cinema", "--palette", "auto", "--topic", "PN532 50欧巴伦射频匹配"]) == 0
     spec_data = json.loads(capsys.readouterr().out)
-    assert spec_data["version"] == "0.7.1"
+    assert spec_data["version"] == "0.8.0"
     assert spec_data["recommended_palette"] == "blueprint"
     actor_sigs = "\n".join(spec_data["amvkit_v07_signatures"]["living_physics_and_circuit_actors"])
     for actor_name in (

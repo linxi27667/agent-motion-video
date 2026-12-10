@@ -12,6 +12,10 @@ from pathlib import Path
 import imageio_ffmpeg
 from playwright.sync_api import sync_playwright
 
+from .authoring import STUDIO_FORMAT, validate_studio
+from .narration import normalize_scene_clauses
+from .stage import load_stage, step_frame
+
 _BG_SLATE_NEON_RE = re.compile(
     r"background(?:-color)?\s*:\s*[^;{}]*(?:#0f172a|#1e1b4b|#312e81)",
     re.IGNORECASE,
@@ -135,21 +139,14 @@ def audit_html_layout_headless(
 
     html_path = Path(html_path).resolve()
     browser_exe = detect_browser_executable()
-    if browser_exe is None:
-        return {
-            "file": str(html_path),
-            "skipped_no_browser": True,
-            "passed": True,
-            "js_errors": [],
-            "layout_issues": [],
-            "scene_motion": [],
-        }
-
-    manifest: dict = {}
-    if manifest_path is not None and Path(manifest_path).exists():
-        manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    elif (html_path.parent / "manifest.json").exists():
-        manifest = json.loads((html_path.parent / "manifest.json").read_text(encoding="utf-8"))
+    manifest_file = Path(manifest_path).resolve() if manifest_path else html_path.parent / "manifest.json"
+    manifest = (
+        json.loads(manifest_file.read_text(encoding="utf-8"))
+        if manifest_path or manifest_file.is_file()
+        else {}
+    )
+    validate_studio(manifest)
+    is_studio = manifest.get("format") == STUDIO_FORMAT
 
     width = int(manifest.get("width", 1920))
     height = int(manifest.get("height", 1080))
@@ -165,21 +162,33 @@ def audit_html_layout_headless(
     checked_frames = 0
 
     with sync_playwright() as pw_ctx:
+        if browser_exe is None and not Path(pw_ctx.chromium.executable_path).is_file():
+            return {
+                "file": str(html_path),
+                "skipped_no_browser": True,
+                "passed": not is_studio,
+                "js_errors": [],
+                "layout_issues": [],
+                "scene_motion": [],
+            }
         browser = pw_ctx.chromium.launch(executable_path=browser_exe, headless=True, args=launch_args)
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
-        page.goto(html_path.as_uri(), wait_until="load")
-
-        if manifest:
-            page.evaluate(
-                "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",
-                manifest,
-            )
+        try:
+            load_stage(page, html_path, manifest, manifest_file.parent)
+        except Exception as exc:
+            return {
+                "file": str(html_path), "passed": False, "js_errors": [str(exc)],
+                "layout_issues": [], "scene_motion": [], "checked_frames": 0,
+            }
 
         for s_i, sc in enumerate(scenes):
             sk = sc.get("key", f"scene_{s_i}")
-            clauses = sc.get("clauses") or sc.get("subtitles") or ["Sample"]
-            n_cues = max(1, len(clauses))
+            clause_specs = normalize_scene_clauses(
+                sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses")
+            )
+            subtitles = [clause.sub_html for clause in clause_specs] or ["Sample"]
+            n_cues = len(subtitles)
             zooms_seen: list[float] = []
             foci_seen: list[tuple[float, float]] = []
             best_active_ratio = 0.0
@@ -190,19 +199,17 @@ def audit_html_layout_headless(
                 for cp in (0.22, 0.52, 0.85):
                     t_local = min(1.0, (c_i + cp) / n_cues)
                     gp = (s_i + t_local) / max(1, len(scenes))
-                    sub_item = clauses[c_i]
-                    sub_h = sub_item.get("sub", "") if isinstance(sub_item, dict) else str(sub_item)
                     try:
-                        page.evaluate(
-                            "([sk, t, sub, gp, ce, ci, cp]) => window.renderSceneFrame(sk, t, sub, gp, ce, ci, cp)",
-                            [sk, t_local, sub_h, gp, cp * 1.5, c_i, cp],
-                        )
+                        step_frame(page, manifest.get("film_id"), sk, t_local, subtitles[c_i], gp, cp * 1.5, c_i, cp)
                     except Exception as eval_exc:
                         err_msg = f"[{sk} cue={c_i} t={t_local:.2f}] {eval_exc}"
                         if err_msg not in js_errors:
                             js_errors.append(err_msg)
                         continue
                     checked_frames += 1
+                    if is_studio and page.evaluate("() => window.studioSubtitleOverflow?.()"):
+                        layout_issues.append({"scene": sk, "cue_index": c_i, "kind": "subtitle_exceeds_two_lines"})
+
                     diag = page.evaluate(
                         "() => (window.AMVKit && typeof window.AMVKit.getDiagnostics === 'function') ? window.AMVKit.getDiagnostics() : null"
                     )
@@ -273,9 +280,8 @@ def audit_html_layout_headless(
                         "active_pixel_ratio": round(best_active_ratio, 4),
                         "required_min_ratio": min_motion_ratio,
                         "hint": (
-                            "Scene motion energy is too low (resembles a static PPT slide). "
-                            "Wrap scene in K.cueCamera(...) with distinct zoom/focus stops and use kinetic actors "
-                            "(drawCrystalClock, drawFilterStage, drawBalunStage, drawSpectrumBars, drawPinBus, drawPcbStackup, drawWaveScope)."
+                            "Review the cut. Give the subject a visible action tied to the narration, "
+                            "or keep the hold if the pause is intentional."
                         ),
                     }
                 )

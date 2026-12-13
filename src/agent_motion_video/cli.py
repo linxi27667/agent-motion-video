@@ -14,8 +14,9 @@ from .audit import (
     audit_html_layout_headless,
     audit_video_file,
     generate_contact_sheet,
+    render_styleframes,
 )
-from .authoring import scaffold_studio
+from .authoring import SUPPORTED_LOOKS, scaffold_studio
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -260,6 +261,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_author.add_argument("--dir", required=True, type=Path, help="Project directory.")
     p_author.add_argument("--title", required=True, help="Film title.")
     p_author.add_argument("--aspect", choices=SUPPORTED_ASPECTS, default="9:16")
+    p_author.add_argument("--profile", choices=["classic", "tutorial"], default="classic",
+                          help="Tutorial: one take per scene, word-timed captions, music automation and cue accents.")
+    p_audio = sub.add_parser("soundtrack", help="Preview a tutorial mix, dry voice, SRT and frame timeline.")
+    p_audio.add_argument("--manifest", required=True, type=Path)
+    p_audio.add_argument("--out-dir", required=True, type=Path)
+    p_audio.add_argument("--tts-mode", choices=["edge", "silent"], default="edge")
+    p_audio.add_argument("--no-bgm", action="store_true")
+    p_author.add_argument(
+        "--look",
+        choices=list(SUPPORTED_LOOKS),
+        default=None,
+        help="Optional visual craft look-dev preset: studio_dark, editorial_paper, optical_macro, ink_gold, or none.",
+    )
+
+    p_sf = sub.add_parser(
+        "styleframes",
+        help="Render high-resolution art-direction styleframes directly from manifest + studio HTML before full rendering.",
+    )
+    p_sf.add_argument("--manifest", required=True, type=Path, help="Path to project manifest.json.")
+    p_sf.add_argument("--out", required=True, type=Path, help="Output styleframes grid image (.png/.jpg).")
+    p_sf.add_argument(
+        "--samples-per-scene",
+        default=1,
+        type=int,
+        help="Number of key poses sampled per scene (1=hero mid, 2=early+late, 3=start/mid/end).",
+    )
+    p_sf.add_argument("--cols", default=None, type=int, help="Optional grid column override.")
+    p_sf.add_argument(
+        "--tile-width", default=960, type=int, help="Per-cell width in px for crisp art review (default 960)."
+    )
+    p_sf.add_argument(
+        "--frames-dir", default=None, type=Path, help="Optional directory to also save full-resolution individual PNGs."
+    )
 
     return parser
 
@@ -270,11 +304,30 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "author":
         try:
-            result = scaffold_studio(args.dir, args.title, args.aspect)
+            result = scaffold_studio(args.dir, args.title, args.aspect, look=args.look, profile=args.profile)
         except FileExistsError as exc:
             parser.error(f"Studio files already exist. Choose a new directory: {exc.filename}")
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "soundtrack":
+        from .tutorial import soundtrack
+
+        result = soundtrack(args.manifest, args.out_dir, tts_mode=args.tts_mode, no_bgm=args.no_bgm)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "styleframes":
+        result = render_styleframes(
+            manifest_path=args.manifest,
+            out_image=args.out,
+            samples_per_scene=args.samples_per_scene,
+            cols=args.cols,
+            tile_width=args.tile_width,
+            frames_dir=args.frames_dir,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["passed"] else 1
 
     if args.command == "detect":
         result = detect_environment()

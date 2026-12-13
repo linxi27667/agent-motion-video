@@ -8,6 +8,7 @@ freeform HTML5 2D Canvas freedom rules, and SafeZone/Motion gate constraints.
 from __future__ import annotations
 
 from . import __version__
+from .authoring import SUPPORTED_LOOKS
 from .director import (
     NARRATIVE_ARCHETYPES,
     PALETTE_SCENE_CATALOG,
@@ -38,7 +39,25 @@ def build_agent_authoring_spec(
     return {
         "engine": "agent-motion-video",
         "version": __version__,
-        "original_studio": "Use amv author and the README Original films workflow for custom shots.",
+        "tutorial": {
+            "create": "amv author --profile tutorial --aspect 16:9 --dir ./lesson --title Subject",
+            "preview": "amv soundtrack --manifest ./lesson/manifest.json --out-dir ./listen",
+            "timing": "One continuous take per scene. Split clauses at word boundaries. Include punctuation and spaces in tts. Wrap emphasis in *pairs* in sub.",
+            "controls": "scene.music_gain is linear. Scene/clause accent: step, cut, confirm, keys, ready. cueIndex tracks the spoken clause.",
+        },
+        "original_studio": "Use `amv author --look <studio_dark|editorial_paper|optical_macro|ink_gold>` and preview art direction with `amv styleframes` before full rendering.",
+        "visual_craft_v1": {
+            "supported_looks": list(SUPPORTED_LOOKS),
+            "dual_layer_stage": "Bottom #gl-canvas (WebGL2/GLSL shaders) + middle #hero-canvas (2D optics/typography/2.5D images) + Look-Dev #post-canvas (paper texture, thresholded optical bloom, vignette, deterministic film grain, optional render.motion_blur_samples) + top adaptive #subtitle.",
+            "builtin_shaders": ["volumetric_fog", "studio_backdrop", "ink_wash", "caustics_optics"],
+            "craft_helpers": [
+                "shader.preset(name, uniforms) / shader.compile(id, glsl) / shader.draw(id, uniforms)",
+                "craft.fx.paperTexture / glassPanel / droplet / lightBeam / inkStroke / depthImage / camera",
+                "craft.type.headline / callout",
+                "craft.transition.curtain",
+            ],
+            "styleframe_gate": "amv styleframes --manifest manifest.json --out styleframes.png --samples-per-scene 1",
+        },
         "topic": topic or None,
         "recommended_theme": direction["recommended_theme"] if topic else theme,
         "recommended_palette": resolved_palette,

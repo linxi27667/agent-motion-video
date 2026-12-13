@@ -24,7 +24,7 @@ from pathlib import Path
 import imageio_ffmpeg
 from playwright.sync_api import sync_playwright
 
-from .authoring import validate_studio
+from .authoring import SUPPORTED_LOOKS, validate_studio
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -51,7 +51,7 @@ from .narration import (
     synthesize_tts_mp3,
     write_silent_wav,
 )
-from .stage import load_stage, step_frame
+from .stage import build_browser_launch_args, load_stage, step_frame
 
 
 @dataclass
@@ -109,37 +109,48 @@ def detect_browser_executable() -> str | None:
 
 
 def detect_cjk_fonts() -> list[str]:
-    """Detect available CJK / UI fonts on the host machine without leaking user paths."""
+    """Detect available CJK / editorial / mono fonts on the host machine without leaking user paths."""
     system = platform.system()
     found: list[str] = []
     if system == "Windows":
         win_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        local_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"
         font_map = {
-            "Microsoft YaHei": "msyh.ttc",
-            "SimHei": "simhei.ttf",
-            "Consolas": "consola.ttf",
-            "Segoe UI": "segoeui.ttf",
+            "Noto Sans SC": ("NotoSansSC-VF.ttf", "NotoSansSC-Regular.ttf", "NotoSansCJKsc-Regular.otf"),
+            "STSong": ("STSONG.TTF",),
+            "STKaiti": ("STKAITI.TTF",),
+            "DengXian": ("Deng.ttf",),
+            "Microsoft YaHei": ("msyh.ttc",),
+            "SimHei": ("simhei.ttf",),
+            "Cascadia Mono": ("CascadiaMono.ttf", "CascadiaCode.ttf"),
+            "Consolas": ("consola.ttf",),
+            "Segoe UI": ("segoeui.ttf",),
         }
-        for label, fname in font_map.items():
-            if (win_dir / fname).exists():
+        for label, fnames in font_map.items():
+            if any((d / fname).exists() for d in (win_dir, local_dir) if d.is_dir() for fname in fnames):
                 found.append(label)
     elif system == "Darwin":
-        if Path("/System/Library/Fonts/PingFang.ttc").exists():
-            found.append("PingFang SC")
+        for label, path in (
+            ("PingFang SC", "/System/Library/Fonts/PingFang.ttc"),
+            ("Songti SC", "/System/Library/Fonts/Supplemental/Songti.ttc"),
+            ("Kaiti SC", "/System/Library/Fonts/Supplemental/Kaiti.ttc"),
+        ):
+            if Path(path).exists():
+                found.append(label)
     else:
         fc = shutil.which("fc-list")
         if fc:
             proc = subprocess.run(
                 [fc, ":family"], capture_output=True, text=True, errors="replace", check=False
             )
-            for target in ("Noto Sans CJK", "WenQuanYi", "DejaVu Sans", "Liberation Mono"):
+            for target in ("Noto Sans CJK", "Noto Serif CJK", "WenQuanYi", "DejaVu Sans", "Liberation Mono"):
                 if target.lower() in proc.stdout.lower():
                     found.append(target)
     return found
 
 
 def detect_environment() -> dict:
-    """Inspect Python, ffmpeg, browser engine, and font readiness."""
+    """Inspect Python, ffmpeg, browser engine, visual looks, and font readiness."""
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     browser_exe = detect_browser_executable()
     fonts = detect_cjk_fonts()
@@ -150,6 +161,7 @@ def detect_environment() -> dict:
         "browser_available": browser_exe is not None,
         "browser_kind": Path(browser_exe).name if browser_exe else "playwright-managed-fallback",
         "detected_fonts": fonts,
+        "supported_looks": list(SUPPORTED_LOOKS),
     }
 
 
@@ -195,6 +207,8 @@ def _render_stage_chunk_worker(task: dict) -> str:
     vcodec_in = "png" if capture == "png" else "mjpeg"
     cmd = [
         ffmpeg_exe,
+        "-v",
+        "error",
         "-y",
         "-f",
         "image2pipe",
@@ -217,16 +231,18 @@ def _render_stage_chunk_worker(task: dict) -> str:
             str(crf),
             "-pix_fmt",
             "yuv420p",
+            *(["-movie_timescale", str(DEFAULT_SAMPLE_RATE)] if "cuts" in plan else []),
             str(chunk_mp4),
         ]
     )
 
-    launch_args = ["--hide-scrollbars", "--mute-audio"]
-    if platform.system() == "Linux":
-        launch_args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+    launch_args = build_browser_launch_args()
 
     film_id = manifest.get("film_id")
     sk = plan["scene_key"]
+    if manifest.get("sync_mode") == "paragraph":
+        # A chunk will never display another scene. Avoid decoding the entire film's image library per worker.
+        manifest = {**manifest, "_render_scene": sk}
     n_frames = plan["n_frames"]
     stage_sec = float(plan.get("stage_sec", n_frames / max(1, fps)))
     start_f = plan["start_frame"]
@@ -257,6 +273,8 @@ def _render_stage_chunk_worker(task: dict) -> str:
                 t_local = f_idx / max(1, n_frames - 1)
                 gp = (start_f + f_idx) / max(1, total_frames - 1)
                 sub_html, cue_elapsed, cue_idx, cue_prog = _resolve_cue_at(cues, t_sec, stage_sec)
+                if f_idx >= plan.get("caption_end", n_frames):
+                    sub_html = ""
                 step_frame(page, film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog)
                 if page_errors:
                     raise RuntimeError(f"Scene {sk}, frame {f_idx}: {page_errors[0]}")
@@ -267,7 +285,7 @@ def _render_stage_chunk_worker(task: dict) -> str:
                 proc.stdin.write(frame_bytes)
         except BaseException:
             proc.kill()
-            proc.communicate()
+            proc.wait()
             raise
         finally:
             proc.stdin.close()
@@ -365,8 +383,11 @@ def render_project(
 
     render_cfg = manifest.get("render", {})
     effective_sync = sync_mode or manifest.get("sync_mode", "atomic")
-    if effective_sync not in {"atomic", "scene"}:
+    if effective_sync not in {"atomic", "scene", "paragraph"}:
         raise ValueError(f"Unsupported sync_mode: {effective_sync}")
+    paragraph = effective_sync == "paragraph"
+    if (manifest.get("sync_mode") == "paragraph") != paragraph:
+        raise ValueError("Tutorial projects require paragraph sync. Omit --sync-mode.")
 
     effective_capture = (capture or render_cfg.get("capture", "jpeg")).lower()
     if effective_capture not in {"png", "jpeg"}:
@@ -378,11 +399,14 @@ def render_project(
 
     crf = int(render_cfg.get("crf", 15 if effective_capture == "png" else 18))
     effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
-    effective_speed = float(speed if speed is not None else render_cfg.get("speed", DEFAULT_PLAYBACK_SPEED))
+    if paragraph and voice_only_out and Path(voice_only_out).resolve() in {out_mp4, out_mp4.with_suffix(".srt")}:
+        raise ValueError("Choose distinct paths for voice-only, subtitles and full mix")
+    default_speed = 1.055 if paragraph else DEFAULT_PLAYBACK_SPEED
+    effective_speed = float(speed if speed is not None else render_cfg.get("speed", default_speed))
 
     tts_cfg = manifest.get("tts") or manifest.get("audio", {})
     voice = tts_cfg.get("voice", DEFAULT_VOICE)
-    rate = tts_cfg.get("rate", DEFAULT_RATE)
+    rate = tts_cfg.get("rate", "+5%" if paragraph else DEFAULT_RATE)
     lead_in_sec = float(tts_cfg.get("lead_in_sec", 0.20))
     tail_pad_sec = float(tts_cfg.get("tail_pad_sec", 0.46))
 
@@ -428,7 +452,14 @@ def render_project(
 
     try:
         sample_rate = DEFAULT_SAMPLE_RATE
-        if effective_sync == "atomic":
+        if paragraph:
+            from .tutorial import prepare_tutorial
+
+            voice_master_wav, stage_plans, total_dur, bgm_source = prepare_tutorial(
+                manifest, project_dir, scratch, fps=fps, speed=effective_speed, tts_mode=tts_mode,
+                no_bgm=no_bgm, start_sec=effective_bgm_start,
+            )
+        elif effective_sync == "atomic":
             # Step 1A: Sample-accurate 1:1 atomic clause synthesis + bilingual pause tightening
             voice_master_wav, stage_plans, total_dur = build_atomic_scene_timeline(
                 scenes_clauses=[(sc.key, sc.clauses, sc.duration_sec) for sc in scenes],
@@ -524,6 +555,8 @@ def render_project(
         # Step 2: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
         browser_exe = detect_browser_executable()
         total_frames = sum(p["n_frames"] for p in stage_plans)
+        if paragraph:
+            manifest = {**manifest, "timeline_seconds": total_frames / fps}
         chunk_dir = scratch / "video_chunks"
         chunk_dir.mkdir(parents=True, exist_ok=True)
 
@@ -557,102 +590,117 @@ def render_project(
 
         concat_txt = chunk_dir / "chunks.concat.txt"
         concat_txt.write_text(
-            "\n".join(f"file '{Path(cp).resolve().as_posix()}'" for cp in chunk_paths),
+            "\n".join(f"file '{Path(cp).name}'" for cp in chunk_paths),
             encoding="utf-8",
         )
 
-        # Step 3: Mux clean voice-only video first, then apply playback speed (default 1.05x) BEFORE
-        # mixing 1.00x original-tempo BGM so music pitch/tempo is never distorted by speech speedup!
-        raw_vo_mp4 = scratch / "raw_voice_mux.mp4"
-        subprocess.run(
-            [
-                ffmpeg_exe,
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat_txt),
-                "-i",
-                str(voice_master_wav),
-                "-map",
-                "0:v:0",
-                "-map",
-                "1:a:0",
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "320k",
-                "-ar",
-                str(sample_rate),
-                "-shortest",
-                "-movflags",
-                "+faststart",
-                str(raw_vo_mp4),
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-
-        if abs(effective_speed - 1.0) > 1e-3:
-            paced_vo_mp4 = scratch / "paced_voice_mux.mp4"
-            _apply_playback_speed(
-                in_mp4=raw_vo_mp4,
-                out_mp4=paced_vo_mp4,
-                speed=effective_speed,
-                fps=fps,
-                crf=crf,
-                sample_rate=sample_rate,
-                ffmpeg_exe=ffmpeg_exe,
+        # Paragraph audio was paced before drawing. Mux its PCM directly, once per requested output.
+        def mux(wav_path: Path, target: Path) -> None:
+            subprocess.run(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(concat_txt),
+                    "-i",
+                    str(wav_path),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "320k",
+                    "-ar",
+                    str(sample_rate),
+                    *(["-movie_timescale", str(sample_rate)] if paragraph else ["-shortest"]),
+                    "-movflags",
+                    "+faststart",
+                    str(target),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
+
+        if paragraph:
+            final_dur = total_dur
+            if voice_only_out is not None:
+                Path(voice_only_out).parent.mkdir(parents=True, exist_ok=True)
+                mux(voice_master_wav, Path(voice_only_out))
+            mux(scratch / "mix.wav" if bgm_enabled else voice_master_wav, out_mp4)
+            srt = out_mp4.with_suffix(".srt")
+            if srt.resolve() != (scratch / "captions.srt").resolve():
+                shutil.copyfile(scratch / "captions.srt", srt)
         else:
-            paced_vo_mp4 = raw_vo_mp4
+            raw_vo_mp4 = scratch / "raw_voice_mux.mp4"
+            mux(voice_master_wav, raw_vo_mp4)
 
-        if voice_only_out is not None:
-            vo_target = Path(voice_only_out).resolve()
-            vo_target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(paced_vo_mp4, vo_target)
-
-        final_dur = round(total_dur / effective_speed, 2)
-
-        # Step 4: Mix 1.00x original-tempo bundled/custom BGM trimmed to exact post-speed duration
-        if bgm_enabled:
-            custom_bgm = bgm_cfg.get("file")
-            if custom_bgm:
-                bgm_source = (project_dir / custom_bgm).resolve()
-            elif bgm_mode == "procedural":
-                bgm_source = synthesize_vibe_bgm_wav(
-                    out_wav=scratch / "procedural_vibe_bgm.wav",
-                    duration_sec=final_dur + 1.5,
-                    beat_sec=beat_sec,
-                    offset_sec=offset_sec,
+            if abs(effective_speed - 1.0) > 1e-3:
+                paced_vo_mp4 = scratch / "paced_voice_mux.mp4"
+                _apply_playback_speed(
+                    in_mp4=raw_vo_mp4,
+                    out_mp4=paced_vo_mp4,
+                    speed=effective_speed,
+                    fps=fps,
+                    crf=crf,
                     sample_rate=sample_rate,
+                    ffmpeg_exe=ffmpeg_exe,
                 )
             else:
-                bgm_source = get_default_bgm_path()
-            mix_narration_and_bgm(
-                source_media=paced_vo_mp4,
-                bgm_media=bgm_source,
-                out_media=out_mp4,
-                bgm_start_sec=effective_bgm_start,
-                bgm_under_voice_db=under_voice_db,
-                bgm_breather_lift_db=breather_lift_db,
-                vocal_pocket_eq=vocal_pocket_eq,
-                sample_rate=sample_rate,
-                ffmpeg_exe=ffmpeg_exe,
-            )
-        else:
-            bgm_source = None
-            shutil.copy2(paced_vo_mp4, out_mp4)
+                paced_vo_mp4 = raw_vo_mp4
+
+            if voice_only_out is not None:
+                vo_target = Path(voice_only_out).resolve()
+                vo_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(paced_vo_mp4, vo_target)
+
+            final_dur = round(total_dur / effective_speed, 2)
+
+            # Add the original-tempo music after playback retiming.
+            if bgm_enabled:
+                custom_bgm = bgm_cfg.get("file")
+                if custom_bgm:
+                    bgm_source = (project_dir / custom_bgm).resolve()
+                elif bgm_mode == "procedural":
+                    bgm_source = synthesize_vibe_bgm_wav(
+                        out_wav=scratch / "procedural_vibe_bgm.wav",
+                        duration_sec=final_dur + 1.5,
+                        beat_sec=beat_sec,
+                        offset_sec=offset_sec,
+                        sample_rate=sample_rate,
+                    )
+                else:
+                    bgm_source = get_default_bgm_path()
+                mix_narration_and_bgm(
+                    source_media=paced_vo_mp4,
+                    bgm_media=bgm_source,
+                    out_media=out_mp4,
+                    bgm_start_sec=effective_bgm_start,
+                    bgm_under_voice_db=under_voice_db,
+                    bgm_breather_lift_db=breather_lift_db,
+                    vocal_pocket_eq=vocal_pocket_eq,
+                    sample_rate=sample_rate,
+                    ffmpeg_exe=ffmpeg_exe,
+                )
+            else:
+                bgm_source = None
+                shutil.copy2(paced_vo_mp4, out_mp4)
+        recordings = sum(bool(sc.get("recording")) for sc in raw_scenes) if paragraph else 0
+        uses_speech_service = tts_mode == "edge" and recordings < len(raw_scenes)
         return {
             "out_mp4": str(out_mp4),
             "voice_only_out": str(voice_only_out) if voice_only_out else None,
             "duration_sec": final_dur,
-            "frames": int(round(total_frames / effective_speed)),
+            "frames": total_frames if paragraph else int(round(total_frames / effective_speed)),
+            **({"srt": str(srt)} if paragraph else {}),
             "fps": fps,
             "width": width,
             "height": height,
@@ -665,8 +713,9 @@ def render_project(
             "bgm_source": str(bgm_source) if bgm_source else None,
             "bgm_start_sec": round(effective_bgm_start, 3) if bgm_enabled else None,
             "tts_mode": tts_mode,
-            "tts_voice": voice if tts_mode == "edge" else None,
-            "tts_rate": rate if tts_mode == "edge" else None,
+            "tts_voice": voice if uses_speech_service else None,
+            "tts_rate": rate if uses_speech_service else None,
+            **({"recorded_scenes": recordings if tts_mode != "silent" else 0} if paragraph else {}),
             "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 3),
             "render_wall_sec": round(time.time() - t_start, 2),
         }

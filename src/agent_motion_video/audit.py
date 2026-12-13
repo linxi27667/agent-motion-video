@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import math
-import platform
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright
 
 from .authoring import STUDIO_FORMAT, validate_studio
 from .narration import normalize_scene_clauses
-from .stage import load_stage, step_frame
+from .stage import build_browser_launch_args, load_stage, step_frame
 
 _CANVAS_TEXT_AUDIT_JS = Path(__file__).with_name("assets") / "canvas_text_audit.js"
 
@@ -107,23 +107,47 @@ def audit_html_anti_slop(html_path: Path) -> dict:
 
 
 _CANVAS_SAFEZONE_LUMA_JS = """() => {
-  const cv = document.getElementById("hero-canvas");
-  if (!cv) return null;
-  const ctx = cv.getContext("2d");
-  if (!ctx) return null;
-  const out = [];
-  const x0 = Math.round(cv.width * 0.05);
-  const w = Math.max(32, Math.round(cv.width * 0.90));
-  const y0 = Math.round(cv.height * 0.12);
-  const h = Math.max(32, Math.round(cv.height * 0.72));
-  for (let gy = 0; gy < 48; gy++) {
-    const py = Math.min(cv.height - 1, Math.round(y0 + (gy + 0.5) * (h / 48)));
-    const row = ctx.getImageData(x0, py, Math.min(w, cv.width - x0), 1).data;
-    const rowPx = row.length >> 2;
-    for (let gx = 0; gx < 96; gx++) {
-      const idx = Math.min(rowPx - 1, Math.floor((gx + 0.5) * (rowPx / 96))) * 4;
-      out.push(Math.round(0.2126 * row[idx] + 0.7152 * row[idx + 1] + 0.0722 * row[idx + 2]));
+  const hero = document.getElementById("hero-canvas");
+  const glCv = document.getElementById("gl-canvas");
+  const postCv = document.getElementById("post-canvas");
+  const ref = hero || glCv;
+  if (!ref || ref.width <= 0 || ref.height <= 0) return null;
+
+  let probe = window.__amvLumaProbeCanvas;
+  if (!probe) {
+    probe = document.createElement("canvas");
+    probe.width = 96;
+    probe.height = 48;
+    window.__amvLumaProbeCanvas = probe;
+  }
+  const pctx = probe.getContext("2d", { willReadFrequently: true });
+  if (!pctx) return null;
+  pctx.clearRect(0, 0, 96, 48);
+
+  const sx = Math.round(ref.width * 0.05);
+  const sw = Math.max(32, Math.round(ref.width * 0.90));
+  const sy = Math.round(ref.height * 0.12);
+  const sh = Math.max(32, Math.round(ref.height * 0.72));
+
+  const postVisible = postCv && getComputedStyle(postCv).display !== "none" && postCv.width > 0;
+  try {
+    if (postVisible) {
+      pctx.drawImage(postCv, sx, sy, sw, sh, 0, 0, 96, 48);
+    } else {
+      if (glCv && glCv.width > 0 && glCv.height > 0) {
+        pctx.drawImage(glCv, sx, sy, sw, sh, 0, 0, 96, 48);
+      }
+      if (hero && hero.width > 0 && hero.height > 0) {
+        pctx.drawImage(hero, sx, sy, sw, sh, 0, 0, 96, 48);
+      }
     }
+  } catch (_) {
+    return null;
+  }
+  const data = pctx.getImageData(0, 0, 96, 48).data;
+  const out = new Array(96 * 48);
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    out[j] = Math.round(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]);
   }
   return out;
 }"""
@@ -154,9 +178,7 @@ def audit_html_layout_headless(
     height = int(manifest.get("height", 1080))
     scenes = manifest.get("scenes") or [{"key": "default_scene", "clauses": [{"sub": "Test"}]}]
 
-    launch_args = ["--hide-scrollbars", "--mute-audio"]
-    if platform.system() == "Linux":
-        launch_args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+    launch_args = build_browser_launch_args()
 
     js_errors: list[str] = []
     layout_issues: list[dict] = []
@@ -185,6 +207,7 @@ def audit_html_layout_headless(
             }
 
         if is_studio:
+            page.evaluate("() => { window.__amvDisableMotionBlur = true; }")
             page.evaluate(_CANVAS_TEXT_AUDIT_JS.read_text(encoding="utf-8"))
 
         for s_i, sc in enumerate(scenes):
@@ -561,4 +584,156 @@ def generate_contact_sheet(
         "duration_sec": round(duration_sec, 3),
         "cell_timestamps_sec": timestamps,
         "size_bytes": out_image.stat().st_size,
+    }
+
+
+def render_styleframes(
+    manifest_path: Path,
+    out_image: Path,
+    samples_per_scene: int = 1,
+    cols: int | None = None,
+    tile_width: int = 960,
+    frames_dir: Path | None = None,
+    ffmpeg_exe: str | None = None,
+) -> dict:
+    """Render high-res art-direction styleframes directly from manifest + studio HTML (no TTS or full render)."""
+    from .renderer import detect_browser_executable
+
+    if samples_per_scene < 1 or samples_per_scene > 6:
+        raise ValueError(f"samples_per_scene must be between 1 and 6, got {samples_per_scene}")
+    manifest_file = Path(manifest_path).resolve()
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    validate_studio(manifest)
+    project_dir = manifest_file.parent
+    studio_html = (project_dir / manifest.get("studio_html", "studio.html")).resolve()
+    if not studio_html.is_file():
+        raise FileNotFoundError(f"Studio HTML not found: {studio_html}")
+
+    width = int(manifest.get("width", 1920))
+    height = int(manifest.get("height", 1080))
+    scenes = manifest.get("scenes") or []
+    if not scenes:
+        raise ValueError("Manifest contains no scenes to sample for styleframes.")
+
+    sample_map = {
+        1: (0.55,),
+        2: (0.24, 0.78),
+        3: (0.15, 0.55, 0.88),
+    }
+    fractions = sample_map.get(
+        samples_per_scene,
+        tuple(round((i + 0.5) / samples_per_scene, 4) for i in range(samples_per_scene)),
+    )
+
+    out_path = Path(out_image).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    save_dir = Path(frames_dir).resolve() if frames_dir is not None else None
+    if save_dir is not None:
+        save_dir.mkdir(parents=True, exist_ok=True)
+
+    exe = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
+    browser_exe = detect_browser_executable()
+    launch_args = build_browser_launch_args()
+    js_errors: list[str] = []
+    frame_records: list[dict] = []
+
+    with tempfile.TemporaryDirectory(prefix="amv_styleframes_") as tmp_dir:
+        tmp = Path(tmp_dir)
+        with sync_playwright() as pw_ctx:
+            launch_kwargs: dict = {"headless": True, "args": launch_args}
+            if browser_exe:
+                launch_kwargs["executable_path"] = browser_exe
+            browser = pw_ctx.chromium.launch(**launch_kwargs)
+            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+            page.on("pageerror", lambda exc: js_errors.append(str(exc)))
+            load_stage(page, studio_html, manifest, project_dir)
+
+            frame_idx = 0
+            n_scenes = len(scenes)
+            for s_i, sc in enumerate(scenes):
+                sk = sc.get("key", f"scene_{s_i}")
+                clause_specs = normalize_scene_clauses(
+                    sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses")
+                )
+                subtitles = [clause.sub_html for clause in clause_specs] or [""]
+                n_cues = len(subtitles)
+                for frac in fractions:
+                    cue_pos = min(n_cues - 1e-4, frac * n_cues)
+                    c_i = int(cue_pos)
+                    c_prog = min(1.0, max(0.0, cue_pos - c_i))
+                    gp = (s_i + frac) / max(1, n_scenes)
+                    step_frame(
+                        page,
+                        manifest.get("film_id"),
+                        sk,
+                        frac,
+                        subtitles[c_i],
+                        gp,
+                        c_prog * 1.5,
+                        c_i,
+                        c_prog,
+                    )
+                    png_bytes = page.screenshot(type="png")
+                    seq_file = tmp / f"sf_{frame_idx:03d}.png"
+                    seq_file.write_bytes(png_bytes)
+                    saved_path = None
+                    if save_dir is not None:
+                        named = save_dir / f"{s_i + 1:02d}_{sk}_t{int(round(frac * 100)):02d}.png"
+                        named.write_bytes(png_bytes)
+                        saved_path = str(named)
+                    frame_records.append(
+                        {
+                            "index": frame_idx,
+                            "scene": sk,
+                            "t_local": frac,
+                            "cue_index": c_i,
+                            "saved_png": saved_path,
+                        }
+                    )
+                    frame_idx += 1
+            browser.close()
+
+        total_frames = len(frame_records)
+        if cols is not None and cols >= 1:
+            grid_cols = cols
+        elif samples_per_scene in (2, 3):
+            grid_cols = samples_per_scene
+        elif total_frames <= 3:
+            grid_cols = total_frames
+        elif total_frames == 4:
+            grid_cols = 2
+        else:
+            grid_cols = 3
+        grid_rows = math.ceil(total_frames / grid_cols)
+
+        vf = f"scale={tile_width}:-1:flags=lanczos,tile={grid_cols}x{grid_rows}:padding=8:margin=8:color=0x0b0e12"
+        cmd = [
+            exe,
+            "-y",
+            "-framerate",
+            "1",
+            "-i",
+            str(tmp / "sf_%03d.png"),
+            "-vf",
+            vf,
+            "-frames:v",
+            "1",
+        ]
+        if out_path.suffix.lower() in {".jpg", ".jpeg"}:
+            cmd.extend(["-q:v", "2"])
+        cmd.append(str(out_path))
+        res = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
+        if res.returncode != 0 or not out_path.exists():
+            raise RuntimeError(f"Failed building styleframes grid: {res.stderr[-500:]}")
+
+    return {
+        "manifest": str(manifest_file),
+        "styleframes": str(out_path),
+        "scene_count": len(scenes),
+        "frame_count": len(frame_records),
+        "grid": f"{grid_cols}x{grid_rows}",
+        "frames": frame_records,
+        "js_errors": js_errors,
+        "passed": len(js_errors) == 0,
+        "size_bytes": out_path.stat().st_size,
     }

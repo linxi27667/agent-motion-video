@@ -1,0 +1,46 @@
+<svg width="1200" height="680" viewBox="0 0 1200 680" xmlns="http://www.w3.org/2000/svg">
+  <title>Two USB data paths. Functional illustration, not a wiring diagram.</title>
+  <defs>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0H0V30" stroke="#254456" fill="none" opacity=".45"/>
+    </pattern>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#eef3f9"/><stop offset=".28" stop-color="#afbcca"/>
+      <stop offset=".61" stop-color="#566577"/><stop offset="1" stop-color="#bac9d9"/>
+    </linearGradient>
+    <pattern id="pins" width="10" height="20" patternUnits="userSpaceOnUse">
+      <rect width="10" height="11" fill="#f5cb80"/>
+    </pattern>
+    <g id="port">
+      <rect x="-89" y="-40" width="178" height="80" rx="40" fill="url(#steel)"/>
+      <rect x="-79" y="-31" width="158" height="62" rx="31" fill="#060c18" stroke="#516278" stroke-width="3"/>
+      <path d="M-57 0H57" stroke="#34506e" stroke-width="14" stroke-linecap="round"/>
+      <path d="M-47 0H47" stroke="#ffe3aa" stroke-width="6" stroke-dasharray="4 4"/>
+    </g>
+    <g id="processor">
+      <rect x="-130" y="-72" width="260" height="144" rx="6" fill="#0e1c2a" stroke="#87c5ec" stroke-width="2"/>
+      <circle cx="-112" cy="-55" r="5" fill="#98afc1"/>
+      <text fill="#effaff" y="12" font-size="36">ESP32-P4</text>
+    </g>
+  </defs>
+  <rect width="1200" height="680" fill="#09151f"/>
+  <rect width="1200" height="680" fill="url(#grid)"/>
+  <path d="M48 337H1152" stroke="#365062" stroke-width="2" stroke-dasharray="8 8"/>
+  <g fill="none" stroke-width="6">
+    <path d="M254 175H437L480 132H708L751 175H888M254 191H445L488 148H700L743 191H888" stroke="#65e6c1"/>
+    <path d="M254 488H335L375 448H474L514 488H552M254 504H343L383 464H466L506 504H552" stroke="#78bbff"/>
+    <path d="M754 488H888M754 504H888" stroke="#ffda68"/>
+  </g>
+  <g font-family="Consolas, monospace" text-anchor="middle" font-weight="bold" font-size="28">
+    <use href="#port" x="156" y="183"/><use href="#port" x="156" y="496"/>
+    <use href="#processor" x="1010" y="183"/><use href="#processor" x="1010" y="496"/>
+    <g fill="#65e6c1"><text x="156" y="259">CN1</text><text x="590" y="110">USB</text></g>
+    <g fill="#78bbff"><text x="156" y="572">CN2</text><text x="425" y="424">USB</text></g>
+    <text x="819" y="464" fill="#ffda68">UART</text>
+    <path d="M543 419h32v154h-32zm197 0h32v154h-32z" fill="url(#pins)"/>
+    <rect x="559" y="405" width="197" height="182" rx="5" stroke="#89aac1" stroke-width="2" fill="#162633"/>
+    <circle cx="578" cy="425" r="5" fill="#b9c8cf"/>
+    <text x="657" y="480" fill="#99b3cb" font-size="24">U7</text>
+    <text x="657" y="526" fill="#fff" font-size="39">CH343P</text>
+  </g>
+</svg>

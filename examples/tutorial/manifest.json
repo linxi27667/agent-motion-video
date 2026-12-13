@@ -1,0 +1,35 @@
+{
+  "format": "amv-studio-1",
+  "title": "同样的接口，不同的去向",
+  "footer": "USB    /    SIGNAL PATH",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "sync_mode": "paragraph",
+  "render": { "capture": "png", "speed": 1.055 },
+  "tts": { "voice": "zh-CN-YunxiNeural", "rate": "+5%" },
+  "bgm": { "enabled": true, "mode": "bundled", "gain": 0.315 },
+  "scenes": [
+    {
+      "key": "ports",
+      "chapter": "01    /    USB",
+      "heading": "同样的接口，数据走哪条路？",
+      "figure": "ports.svg",
+      "clauses": [
+        { "tts": "两个接口，", "sub": "*两个*接口", "label": "同一款插座", "detail": "CN1  /  CN2", "focus": [0, 0, 1200, 680], "mark": [44, 95, 225, 490] },
+        { "tts": "用途不同。", "sub": "用途*不同*", "label": "两种接法", "detail": "沿数据线往后看", "focus": [256, 60, 930, 560], "mark": [515, 389, 282, 212], "accent": "cut" }
+      ]
+    },
+    {
+      "key": "routes",
+      "chapter": "02    /    USB",
+      "heading": "一个接主控，一个用来下载程序",
+      "figure": "ports.svg",
+      "music_gain": 0.275,
+      "clauses": [
+        { "tts": "第一路接到主控。", "sub": "第一路接到*主控*", "label": "CN1", "detail": "主控 USB", "focus": [8, 30, 1184, 293], "mark": [868, 96, 283, 174] },
+        { "tts": "第二路经过串口芯片。", "sub": "第二路经过*串口芯片*", "label": "CN2", "detail": "USB 转串口", "focus": [8, 331, 1184, 312], "mark": [518, 390, 278, 210], "accent": "confirm" }
+      ]
+    }
+  ]
+}

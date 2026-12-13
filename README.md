@@ -2,15 +2,43 @@
 
 把逐句旁白和自己写的镜头编译成 MP4。Python 负责时间轴、配音与合成，Chromium 或 Edge 按帧调用 HTML/Canvas，FFmpeg 输出 H.264 / AAC。Agent 负责理解主题、写剧本、选择媒介和设计画面。
 
+## 教程视频 · v1.1
+
+讲解一张原理图、一个界面或一张照片时，可以让同一段配音带动字幕、镜头和提示音。先用 [双接口示例](examples/tutorial/) 跑通，再换自己的素材。示例中的图只表示数据去向。
+
+```powershell
+uv sync --locked --dev
+uv run amv author --profile tutorial --dir ./lesson --title "同样的接口，不同的去向" --aspect 16:9
+Copy-Item examples/tutorial/manifest.json,examples/tutorial/ports.svg -Destination ./lesson
+uv run amv soundtrack --manifest ./lesson/manifest.json --out-dir ./lesson/listen
+uv run amv styleframes --manifest ./lesson/manifest.json --out ./lesson/style.jpg --samples-per-scene 2
+uv run amv audit --manifest ./lesson/manifest.json --check-layout --check-motion
+uv run amv render --manifest ./lesson/manifest.json --out ./lesson/final.mp4 --voice-only-out ./lesson/dry.mp4 --capture png --workers 2
+uv run amv contact-sheet --video ./lesson/final.mp4 --out ./lesson/frames.jpg --cols 2 --rows 2
+uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-height 1080
+```
+
+`soundtrack` 不启动画面渲染器。试听目录包含 `mix.wav`、`voice.wav`、`captions.srt` 和按帧记录切点的 `timeline.json`。打开 `--no-bgm` 只输出旁白、字幕和时间轴。首次在线合成会把口播文本送给 Edge TTS，之后按音色、语速、整段台词缓存在工程的 `.amv_cache/paragraph`。断网时可用已有录音，或让试听和渲染都加 `--tts-mode silent` 估时排片。正式渲染自动导出同名 SRT。
+
+### 写一幕教程
+
+- 把连续说完的一段放进一个场景。引擎按原文拼接 `clauses[].tts`，请带上标点和必要的英文空格。用 `sub` 写更短的字幕，`*关键词*` 在画面中标黄，SRT 自动去掉星号。每句的 `cueIndex` 对应一次画面变化。
+- 场景的 `figure` 指向项目目录内的图片。每句可用 `focus` 取景、`mark` 框出细节，用 `label` 和 `detail` 写说明。两个框都按原图像素填写 `[左, 上, 宽, 高]`。可在 `shots.js` 写同名回调接管画面。建议第一次看全貌，第二次放大能解释结论的细节。
+- 教程默认用云希 `+5%` 整段合成，`render.speed=1.055` 在切字幕之前作用于语音，音乐保持原速。停顿压缩后会重算词位。普通片头片尾留白可用场景的 `lead_sec`、`tail_sec` 调整，`tight: true` 缩短句间停顿。末幕最多留 0.6 秒无字幕收尾。
+- `bgm.gain` 为配乐线性增益，默认 0.315。用 `scene.music_gain` 在幕首打点，点间平滑过渡，结尾自动淡出。按需在幕或句上设 `accent`，`step` 用于换章，`cut` 用于切镜，`keys` 模拟输入，`confirm` 和 `ready` 分别用于立即或稍后确认。提示音只进入混音版。
+- 已有录音可以给场景加 `"recording": {"file":"take.mp3","marks":"take.json"}`。标记文件为按时间排列的 `[["两个",0.10,0.28],["接口",0.38,0.32],["用途",0.92,0.30],["不同",1.22,0.40]]`，单位为原音频秒数。自动切分依据口播文字。读音转换或分词不一致时，在第二句起用 `word_index` 指定原始词表中从 0 开始的起点，例如此处“用途”为 2。越界或切点重叠会报错。
+
+老项目继续使用原来的 `atomic` 或 `scene` 时间轴。教程模式需要 `amv author --profile tutorial` 创建的工作室与 `sync_mode: "paragraph"`。复用旧素材时另建目录，避免覆盖手写的工作室文件。
+
 ## 原创视频 · Original films
 
 ```powershell
 uv sync --locked --dev
 uv run amv detect
-uv run amv author --dir ./film --title "你想讲清楚的问题" --aspect 9:16
+uv run amv author --dir ./film --title "你想讲清楚的问题" --aspect 16:9 --look optical_macro
 ```
 
-`author` 创建空白工作室。可用 `--aspect 16:9` 输出 1920×1080 横屏，或用 `--aspect 9:16` 输出 1080×1920 竖屏，两者均为 30fps。默认用云希旁白（`zh-CN-YunxiNeural`），先把画面和口播按 1.05 倍同步调速，再按原速混入随项目附带的配乐。机器只有 Playwright 时，可用 `uv run playwright install chromium` 安装渲染浏览器。配音默认使用联网的 Edge TTS，离线排片可传 `--tts-mode silent`。
+`author` 创建原创工作室（自带双层 `WebGL2 + 2D Canvas` 舞台与零依赖美术引擎 `amv_craft.js`）。可用 `--aspect 16:9` 输出 1920×1080 横屏，或用 `--aspect 9:16` 输出 1080×1920 竖屏；可用 `--look` 选择四套电影级视觉母体：`studio_dark`（精密工业暗室）、`editorial_paper`（编辑部真纸感）、`optical_macro`（暗调光学微距）、`ink_gold`（东方水墨流金），也支持在单幕 `scenes[i].look` 覆写或在 `render.motion_blur_samples` 开启多子帧运动模糊。默认保留云希旁白（`zh-CN-YunxiNeural`、`1.05x`）与原速 `1.00x` 招牌配乐自动闪避混音。机器只有 Playwright 时，可用 `uv run playwright install chromium` 安装渲染浏览器；离线排片可传 `--tts-mode silent`。
 
 只有明确需要改听感时，才在 manifest 里设置 `tts.voice`、`tts.rate`、`render.speed` 或 `bgm`。已存在的项目参数按原值读取。要导出纯配音版，可用 `--voice-only-out`；单次关配乐可用 `--no-bgm`。
 
@@ -34,13 +62,14 @@ window.shots = {
 `t` 是幕内进度，`progress` 是全片进度，`cueIndex` 从 0 开始，`cueProgress` 是当前句的进度，`cueElapsed` 是当前句窗口内的秒数。`scene` 提供当前幕的 manifest 数据。画布上下文每帧重置。让每帧只依赖这些入参和已加载素材，才能随机抽帧及并行渲染。可用 `window.prepareStudio = async (manifest) => { … }` 预加载本地图片，例如等待 `image.decode()`。
 
 ```powershell
+uv run amv styleframes --manifest ./film/manifest.json --out ./film/styleframes.png
 uv run amv audit --manifest ./film/manifest.json --check-layout --check-motion
-uv run amv render --manifest ./film/manifest.json --out ./film/final.mp4 --workers 2
+uv run amv render --manifest ./film/manifest.json --out ./film/final.mp4 --capture png --workers 2
 uv run amv contact-sheet --video ./film/final.mp4 --out ./film/frames.jpg --cols 4 --rows 2
-uv run amv audit --video ./film/final.mp4 --expected-width 1080 --expected-height 1920
+uv run amv audit --video ./film/final.mp4 --expected-width 1920 --expected-height 1080
 ```
 
-抽帧预检会试跑场景，识别 JavaScript 错误、字幕行数溢出、Canvas 文字越界或压住字幕，以及低运动量。文字检测基于抽样帧中的绘制边界。镜框遮文字、构图和动作与旁白的因果关系仍需用成片确认。横版视频用 `1920×1080` 参数验收。
+建议按「**先出 `styleframes` 定妆静帧审美术 → 再跑 `audit` 门禁 → 最后全片渲染**」节奏创作。`shots.js` 回调除 `ctx / width / height / t / cueIndex / cueProgress` 外，还可直接使用 `shader.preset('volumetric_fog' | 'studio_backdrop' | 'ink_wash' | 'caustics_optics', ...)`、`gl`（原生 WebGL2）、`craft.fx.*`（宣纸纹/玻璃板/焦散水滴/发光光束/飞白墨笔/2.5D 图层）与 `craft.type.*`（杂志级标题与引线标注）。抽帧预检兼容 WebGL2 + 2D 混合画布，识别 JS 报错、字幕行数溢出、Canvas 文字越界或压住字幕以及低运动量。
 
 ### 复现样片
 
@@ -65,6 +94,7 @@ uv run amv render --manifest ./mirror/manifest.json --out ./mirror/final.mp4 --c
 | `author` / `init` | 创建空白工作室 / 内置演示 |
 | `director-brief` / `spec` | 查看叙事建议 / 内置图元接口 |
 | `render` | 合成视频。可选 PNG 抓帧、超采样、并行渲染和纯人声母版 |
+| `soundtrack` | 教程工程先试听，导出混音、纯人声、SRT 和逐幕时间轴 |
 | `audit` / `contact-sheet` | 抽检场景与成片 / 生成关键帧拼图 |
 | `beat-grid` / `synth-bgm` / `mix-bgm` | 查节拍 / 合成配乐 / 为现有成片混音 |
 

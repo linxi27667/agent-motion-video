@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.9.0"
+__version__ = "1.1.0"
 
 from .agent_spec import build_agent_authoring_spec
 from .audit import (
@@ -10,7 +10,9 @@ from .audit import (
     audit_html_layout_headless,
     audit_video_file,
     generate_contact_sheet,
+    render_styleframes,
 )
+from .authoring import SUPPORTED_LOOKS, scaffold_studio
 from .beat_bgm import (
     DEFAULT_BAR_BEATS,
     DEFAULT_BEAT_OFFSET_SEC,
@@ -59,6 +61,7 @@ __all__ = [
     "NARRATIVE_ARCHETYPES",
     "PALETTE_SCENE_CATALOG",
     "SUPPORTED_ASPECTS",
+    "SUPPORTED_LOOKS",
     "SUPPORTED_PALETTES",
     "SUPPORTED_THEMES",
     "VIRAL_SHORT_RATE",
@@ -76,8 +79,10 @@ __all__ = [
     "mix_narration_and_bgm",
     "polish_voice_master_wav",
     "recommend_scene_direction",
+    "render_styleframes",
     "resolve_auto_palette",
     "scaffold_project",
+    "scaffold_studio",
     "snap_duration_to_beat",
     "snap_scene_timeline",
     "split_breath_clauses",

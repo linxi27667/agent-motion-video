@@ -9,34 +9,77 @@ from pathlib import Path
 from .narration import DEFAULT_PLAYBACK_SPEED
 from .templates import SUPPORTED_ASPECTS, default_audio_settings
 
-_STUDIO_HTML = Path(__file__).with_name("assets") / "studio.html"
+_ASSETS_DIR = Path(__file__).with_name("assets")
+_STUDIO_HTML = _ASSETS_DIR / "studio.html"
+_AMV_CRAFT_JS = _ASSETS_DIR / "amv_craft.js"
+
 STUDIO_FORMAT = "amv-studio-1"
+SUPPORTED_LOOKS = (
+    "none",
+    "studio_dark",
+    "editorial_paper",
+    "optical_macro",
+    "ink_gold",
+)
 
 
-def scaffold_studio(target_dir: Path, title: str, aspect: str) -> dict:
+def scaffold_studio(
+    target_dir: Path,
+    title: str,
+    aspect: str,
+    look: str | None = None,
+    profile: str = "classic",
+) -> dict:
     """Create a blank film workspace without replacing existing creative work."""
     if aspect not in SUPPORTED_ASPECTS:
         raise ValueError(f"Unsupported aspect: {aspect}")
+    if look is not None and look not in SUPPORTED_LOOKS:
+        raise ValueError(f"Unsupported look '{look}' (expected one of {SUPPORTED_LOOKS})")
+
     width, height = (1080, 1920) if aspect == "9:16" else (1920, 1080)
-    files = {
-        "manifest.json": json.dumps(
-            {
-                "format": STUDIO_FORMAT,
-                "title": title,
-                "width": width,
-                "height": height,
-                "fps": 30,
-                "sync_mode": "atomic",
-                "render": {"speed": DEFAULT_PLAYBACK_SPEED},
-                **default_audio_settings(),
-                "scenes": [],
-            },
-            ensure_ascii=False,
-            indent=2,
-        ) + "\n",
-        "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
-        "shots.js": "window.shots = {\n  // scene_key({ ctx, width, height, t, cueIndex, cueProgress }) {}\n};\n",
+    manifest_payload: dict = {
+        "format": STUDIO_FORMAT,
+        "title": title,
+        "width": width,
+        "height": height,
+        "fps": 30,
+        "sync_mode": "atomic",
     }
+    if look and look != "none":
+        manifest_payload["look"] = look
+    manifest_payload["render"] = {
+        "capture": "png",
+        "supersample": 1.25 if look and look != "none" else 1.0,
+        "speed": DEFAULT_PLAYBACK_SPEED,
+        "motion_blur_samples": 1,
+    }
+    manifest_payload.update(default_audio_settings())
+    if profile == "tutorial":
+        manifest_payload["sync_mode"] = "paragraph"
+        manifest_payload["tts"] = {"voice": manifest_payload["tts"]["voice"], "rate": "+5%"}
+        manifest_payload["render"].update(speed=1.055, supersample=1.0)
+        manifest_payload["bgm"] = {"enabled": True, "mode": "bundled", "gain": 0.315, "start_sec": 0.0}
+    elif profile != "classic":
+        raise ValueError(f"Unknown studio profile: {profile}")
+    manifest_payload["scenes"] = []
+
+    starter_shots = (
+        "window.shots = {\n"
+        "  // scene_key({ ctx, gl, shader, craft, look, width, height, t, cueIndex, cueProgress }) {\n"
+        "  //   shader.preset('volumetric_fog', { u_time: t * 3.0 });\n"
+        "  //   craft.type.headline(ctx, { eyebrow: 'ACT 01', title: 'Scene Title', x: 96, y: 100 });\n"
+        "  // }\n"
+        "};\n"
+    )
+    files = {
+        "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
+        "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
+        "amv_craft.js": _AMV_CRAFT_JS.read_text(encoding="utf-8"),
+        "shots.js": starter_shots,
+    }
+    if profile == "tutorial":
+        files["tutorial.js"] = (_ASSETS_DIR / "tutorial.js").read_text(encoding="utf-8")
+        files["studio.html"] += '\n<script src="tutorial.js"></script>\n'
     target_dir.mkdir(parents=True, exist_ok=True)
     created: list[Path] = []
     try:
@@ -49,13 +92,22 @@ def scaffold_studio(target_dir: Path, title: str, aspect: str) -> dict:
         for path in reversed(created):
             path.unlink(missing_ok=True)
         raise
-    return {"manifest": str(target_dir / "manifest.json"), "next": "Write the scenes in manifest.json and shots.js."}
+    return {
+        "manifest": str(target_dir / "manifest.json"),
+        "look": look or "none",
+        "next": "Write scenes in manifest.json and shots.js, inspect with `amv styleframes`, then audit and render.",
+    }
 
 
 def validate_studio(manifest: dict) -> None:
     """Validate the strict authoring format while accepting existing manifests."""
     if manifest.get("format") != STUDIO_FORMAT:
         return
+    top_look = manifest.get("look")
+    if top_look is not None and not isinstance(top_look, dict):
+        if not isinstance(top_look, str) or top_look not in SUPPORTED_LOOKS:
+            raise ValueError(f"Unsupported manifest look '{top_look}' (expected one of {SUPPORTED_LOOKS} or dict).")
+
     scenes = manifest.get("scenes")
     if not isinstance(scenes, list) or not scenes:
         raise ValueError("Write at least one scene in manifest.json before auditing or rendering.")
@@ -69,6 +121,13 @@ def validate_studio(manifest: dict) -> None:
             raise ValueError(f"Duplicate scene key: {key}")
         keys.add(key)
 
+        scene_look = scene.get("look")
+        if scene_look is not None and not isinstance(scene_look, dict):
+            if not isinstance(scene_look, str) or scene_look not in SUPPORTED_LOOKS:
+                raise ValueError(
+                    f"{key}: unsupported scene look '{scene_look}' (expected one of {SUPPORTED_LOOKS} or dict)."
+                )
+
         clauses = scene.get("clauses")
         if not isinstance(clauses, list) or not clauses:
             raise ValueError(f"{key}: supply at least one clause with tts and sub.")
@@ -77,3 +136,7 @@ def validate_studio(manifest: dict) -> None:
                 not isinstance(clause.get(field), str) or not clause[field].strip() for field in ("tts", "sub")
             ):
                 raise ValueError(f"{key}.clauses[{clause_index}]: tts and sub must be non-empty strings.")
+    if manifest.get("sync_mode") == "paragraph":
+        from .tutorial import validate_tutorial
+
+        validate_tutorial(manifest)

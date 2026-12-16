@@ -26,7 +26,9 @@ from .beat_bgm import (
     synthesize_vibe_bgm_wav,
 )
 from .director import recommend_scene_direction
+from .modes import MODE_GUIDES
 from .renderer import detect_environment, render_project
+from .showcase import export_showcase
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, scaffold_project
 
 
@@ -151,10 +153,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_render.add_argument(
         "--sync-mode",
-        choices=["atomic", "scene"],
+        choices=["atomic", "scene", "fixed"],
         default=None,
-        help="Subtitle sync mode: 'atomic' (48kHz sample-locked per clause) or 'scene' (whole-scene beat snap).",
+        help="Choose clause, scene or fixed timing. Fixed timing requires a fixed manifest.",
     )
+    p_render.add_argument("--quality", choices=["draft", "fine"], help="Override the export quality for this run.")
     p_render.add_argument(
         "--capture",
         choices=["png", "jpeg"],
@@ -239,6 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_spec = sub.add_parser(
         "spec", help="Output machine-verified AMVKit v0.7 contract & autonomous scene direction for LLM/Subagent authoring."
     )
+    p_spec.add_argument("--mode", choices=tuple(MODE_GUIDES))
     p_spec.add_argument("--theme", choices=list(SUPPORTED_THEMES), default="cinema", help="Target theme.")
     p_spec.add_argument(
         "--palette",
@@ -257,10 +261,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_dir.add_argument("--topic", required=True, help="Video topic, question, or system to explain.")
     p_dir.add_argument("--aspect", choices=list(SUPPORTED_ASPECTS), default="16:9", help="Aspect ratio.")
 
-    p_author = sub.add_parser("author", help="Create a blank studio for original scripts and custom shots.")
+    p_author = sub.add_parser("author", help="Create a blank studio or use --mode for a ready-to-render film.")
     p_author.add_argument("--dir", required=True, type=Path, help="Project directory.")
     p_author.add_argument("--title", required=True, help="Film title.")
-    p_author.add_argument("--aspect", choices=SUPPORTED_ASPECTS, default="9:16")
+    p_author.add_argument("--aspect", choices=SUPPORTED_ASPECTS)
+    p_author.add_argument("--mode", choices=tuple(MODE_GUIDES), help="Create a ready-to-render film starter.")
+    gallery = sub.add_parser("showcase", help="Export all three modes as one standalone HTML preview.")
+    gallery.add_argument("--out", required=True, type=Path)
+    sub.add_parser("modes", help="List film modes.")
     p_author.add_argument("--profile", choices=["classic", "tutorial"], default="classic",
                           help="Tutorial: one take per scene, word-timed captions, music automation and cue accents.")
     p_audio = sub.add_parser("soundtrack", help="Preview a tutorial mix, dry voice, SRT and frame timeline.")
@@ -302,9 +310,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "showcase":
+        try:
+            result = export_showcase(args.out)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "modes":
+        print(json.dumps(MODE_GUIDES, ensure_ascii=False, indent=2))
+        return 0
+
     if args.command == "author":
         try:
-            result = scaffold_studio(args.dir, args.title, args.aspect, look=args.look, profile=args.profile)
+            aspect = args.aspect or ("16:9" if args.mode else "9:16")
+            result = scaffold_studio(args.dir, args.title, aspect, look=args.look, profile=args.profile, mode=args.mode)
+        except ValueError as exc:
+            parser.error(str(exc))
         except FileExistsError as exc:
             parser.error(f"Studio files already exist. Choose a new directory: {exc.filename}")
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -394,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
             bgm_start_sec=args.bgm_start,
             tts_mode=args.tts_mode,
             sync_mode=args.sync_mode,
+            quality=args.quality,
             capture=args.capture,
             supersample=args.supersample,
             workers=args.workers,
@@ -455,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
             palette=args.palette,
             topic=args.topic,
             aspect=args.aspect,
+            mode=args.mode,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

@@ -348,6 +348,53 @@ def _apply_playback_speed(
     )
 
 
+def plan_fixed_timeline(
+    scene_specs: list[tuple[str, float, list[str]]],
+    fps: int,
+) -> tuple[list[dict], float]:
+    """Frame-aligned timeline for animation and cinematic projects.
+
+    Each scene owns an explicit ``duration_sec``; frames are rebuilt at ``fps`` so the video lands
+    exactly on the requested cut boundaries. Scenes without subtitles get one empty cue so the
+    stage always resolves a valid cue at every frame.
+    """
+    stage_plans: list[dict] = []
+    start_frame = 0
+    for idx, (key, duration_sec, subtitles) in enumerate(scene_specs):
+        if duration_sec is None or duration_sec <= 0:
+            raise ValueError(f"sync_mode 'fixed' requires a positive duration_sec on scene '{key}'")
+        n_frames = max(1, int(round(duration_sec * fps)))
+        exact_dur = n_frames / fps
+        if subtitles:
+            step_s = exact_dur / max(1, len(subtitles))
+            cues = [(i * step_s, (i + 1) * step_s, s) for i, s in enumerate(subtitles)]
+        else:
+            cues = [(0.0, exact_dur, "")]
+        stage_plans.append(
+            {
+                "stage_idx": idx,
+                "scene_key": key,
+                "n_frames": n_frames,
+                "stage_sec": exact_dur,
+                "start_frame": start_frame,
+                "cues": cues,
+            }
+        )
+        start_frame += n_frames
+    return stage_plans, start_frame / fps
+
+
+def apply_quality(manifest: dict, quality: str) -> None:
+    """Override only the in-memory copy. Frame count, audio and output size stay unchanged."""
+    if quality not in {"draft", "fine"}:
+        raise ValueError(f"Unknown render quality: {quality}")
+    fine = quality == "fine"
+    render = manifest.setdefault("render", {})
+    render.update(capture="png" if fine else "jpeg", crf=16 if fine else 21)
+    if manifest.get("mode") == "cinematic":
+        render.update(scene_scale=1.35 if fine else 0.67, shutter_samples=3 if fine else 1)
+
+
 def render_project(
     manifest_path: Path,
     out_mp4: Path,
@@ -363,6 +410,7 @@ def render_project(
     jpeg_quality: int = 94,
     voice_only_out: Path | None = None,
     work_dir: Path | None = None,
+    quality: str | None = None,
 ) -> dict:
     """Render a manifest.json + studio.html project into a frame-exact H.264/AAC MP4."""
     t_start = time.time()
@@ -372,6 +420,8 @@ def render_project(
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     validate_studio(manifest)
+    if quality is not None:
+        apply_quality(manifest, quality)
     project_dir = manifest_path.parent
     studio_html = (project_dir / manifest.get("studio_html", "studio.html")).resolve()
     if not studio_html.exists():
@@ -383,8 +433,11 @@ def render_project(
 
     render_cfg = manifest.get("render", {})
     effective_sync = sync_mode or manifest.get("sync_mode", "atomic")
-    if effective_sync not in {"atomic", "scene", "paragraph"}:
+    if effective_sync not in {"atomic", "scene", "paragraph", "fixed"}:
         raise ValueError(f"Unsupported sync_mode: {effective_sync}")
+    fixed = effective_sync == "fixed"
+    if (manifest.get("sync_mode") == "fixed") != fixed:
+        raise ValueError("Fixed timelines require duration_sec and sync_mode=fixed in the manifest.")
     paragraph = effective_sync == "paragraph"
     if (manifest.get("sync_mode") == "paragraph") != paragraph:
         raise ValueError("Tutorial projects require paragraph sync. Omit --sync-mode.")
@@ -401,7 +454,7 @@ def render_project(
     effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
     if paragraph and voice_only_out and Path(voice_only_out).resolve() in {out_mp4, out_mp4.with_suffix(".srt")}:
         raise ValueError("Choose distinct paths for voice-only, subtitles and full mix")
-    default_speed = 1.055 if paragraph else DEFAULT_PLAYBACK_SPEED
+    default_speed = 1.0 if fixed else 1.055 if paragraph else DEFAULT_PLAYBACK_SPEED
     effective_speed = float(speed if speed is not None else render_cfg.get("speed", default_speed))
 
     tts_cfg = manifest.get("tts") or manifest.get("audio", {})
@@ -411,7 +464,7 @@ def render_project(
     tail_pad_sec = float(tts_cfg.get("tail_pad_sec", 0.46))
 
     bgm_cfg = manifest.get("bgm", {})
-    bgm_enabled = bool(bgm_cfg.get("enabled", True)) and not no_bgm
+    bgm_enabled = bool(bgm_cfg.get("enabled", not fixed)) and not no_bgm
     bgm_mode = str(bgm_cfg.get("mode", "bundled")).lower()
     effective_bgm_start = float(
         bgm_start_sec if bgm_start_sec is not None else bgm_cfg.get("start_sec", 0.0)
@@ -452,7 +505,28 @@ def render_project(
 
     try:
         sample_rate = DEFAULT_SAMPLE_RATE
-        if paragraph:
+        if fixed:
+            stage_plans, total_dur = plan_fixed_timeline(
+                [(s["key"], s["duration_sec"], s.get("subtitles") or []) for s in raw_scenes], fps
+            )
+            voice_master_wav = scratch / "master.wav"
+            track = manifest.get("audio", {}).get("voice_track")
+            if track:
+                source = (project_dir / track).resolve()
+                if not source.is_relative_to(project_dir) or not source.is_file():
+                    raise ValueError("audio.voice_track must name a project-local audio file.")
+                subprocess.run(
+                    [
+                        ffmpeg_exe, "-v", "error", "-y", "-i", str(source), "-vn", "-af", "apad",
+                        "-t", str(total_dur), "-ac", "2", "-ar", str(sample_rate), str(voice_master_wav),
+                    ],
+                    check=True,
+                )
+                tts_mode = "external"
+            else:
+                write_silent_wav(voice_master_wav, duration_sec=total_dur, sample_rate=sample_rate)
+                tts_mode = "silent"
+        elif paragraph:
             from .tutorial import prepare_tutorial
 
             voice_master_wav, stage_plans, total_dur, bgm_source = prepare_tutorial(
@@ -697,6 +771,8 @@ def render_project(
         uses_speech_service = tts_mode == "edge" and recordings < len(raw_scenes)
         return {
             "out_mp4": str(out_mp4),
+            "mode": manifest.get("mode"),
+            "quality": quality or "project",
             "voice_only_out": str(voice_only_out) if voice_only_out else None,
             "duration_sec": final_dur,
             "frames": total_frames if paragraph else int(round(total_frames / effective_speed)),

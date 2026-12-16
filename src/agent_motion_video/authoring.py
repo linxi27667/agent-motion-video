@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+from .modes import ASSETS, MODE_GUIDES, starter
 from .narration import DEFAULT_PLAYBACK_SPEED
 from .templates import SUPPORTED_ASPECTS, default_audio_settings
 
@@ -29,6 +30,7 @@ def scaffold_studio(
     aspect: str,
     look: str | None = None,
     profile: str = "classic",
+    mode: str | None = None,
 ) -> dict:
     """Create a blank film workspace without replacing existing creative work."""
     if aspect not in SUPPORTED_ASPECTS:
@@ -71,7 +73,14 @@ def scaffold_studio(
         "  // }\n"
         "};\n"
     )
-    files = {
+    if mode is not None:
+        if profile != "classic":
+            raise ValueError("Use --mode or --profile tutorial separately.")
+        manifest_payload.update(starter(mode, title, width, height))
+        if mode != "explainer":
+            manifest_payload.pop("tts", None)
+        starter_shots = (ASSETS / f"{mode}.js").read_text("utf8")
+    files: dict[str, str | bytes] = {
         "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
         "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
         "amv_craft.js": _AMV_CRAFT_JS.read_text(encoding="utf-8"),
@@ -80,14 +89,16 @@ def scaffold_studio(
     if profile == "tutorial":
         files["tutorial.js"] = (_ASSETS_DIR / "tutorial.js").read_text(encoding="utf-8")
         files["studio.html"] += '\n<script src="tutorial.js"></script>\n'
+    if mode in {"animation", "cinematic"}:
+        files["score.wav"] = (ASSETS / f"{mode}.wav").read_bytes()
     target_dir.mkdir(parents=True, exist_ok=True)
     created: list[Path] = []
     try:
         for name, content in files.items():
             path = target_dir / name
-            with path.open("x", encoding="utf-8") as stream:
+            with path.open("xb") as stream:
                 created.append(path)
-                stream.write(content)
+                stream.write(content if isinstance(content, bytes) else content.encode("utf8"))
     except OSError:
         for path in reversed(created):
             path.unlink(missing_ok=True)
@@ -95,7 +106,8 @@ def scaffold_studio(
     return {
         "manifest": str(target_dir / "manifest.json"),
         "look": look or "none",
-        "next": "Write scenes in manifest.json and shots.js, inspect with `amv styleframes`, then audit and render.",
+        **({"mode": mode} if mode else {}),
+        "next": MODE_GUIDES[mode]["direction"] if mode else "Write scenes in manifest.json and shots.js, inspect with `amv styleframes`, then audit and render.",
     }
 
 
@@ -103,6 +115,15 @@ def validate_studio(manifest: dict) -> None:
     """Validate the strict authoring format while accepting existing manifests."""
     if manifest.get("format") != STUDIO_FORMAT:
         return
+    if "mode" in manifest and manifest["mode"] not in tuple(MODE_GUIDES):
+        raise ValueError(f"Unsupported mode: {manifest['mode']}")
+    if manifest.get("mode") == "cinematic":
+        render = manifest.get("render") or {}
+        scale, samples = render.get("scene_scale", 1), render.get("shutter_samples", 1)
+        if type(samples) is not int or not 1 <= samples <= 8:
+            raise ValueError("shutter_samples must be an integer from 1 to 8.")
+        if type(scale) not in (float, int) or not 0.25 <= scale <= 2:
+            raise ValueError("scene_scale must be between 0.25 and 2.")
     top_look = manifest.get("look")
     if top_look is not None and not isinstance(top_look, dict):
         if not isinstance(top_look, str) or top_look not in SUPPORTED_LOOKS:
@@ -120,6 +141,14 @@ def validate_studio(manifest: dict) -> None:
         if key in keys:
             raise ValueError(f"Duplicate scene key: {key}")
         keys.add(key)
+        if manifest.get("mode") == "cinematic":
+            cinema = scene.get("cinema", {})
+            if not isinstance(cinema, dict):
+                raise ValueError(f"{key}: cinema must be an object.")
+            for field in ("wetness", "haze", "flashlight", "handheld"):
+                value = cinema.get(field, 1)
+                if type(value) not in (int, float) or not 0 <= value <= 2:
+                    raise ValueError(f"{key}: cinema.{field} must be between 0 and 2.")
 
         scene_look = scene.get("look")
         if scene_look is not None and not isinstance(scene_look, dict):
@@ -127,6 +156,16 @@ def validate_studio(manifest: dict) -> None:
                 raise ValueError(
                     f"{key}: unsupported scene look '{scene_look}' (expected one of {SUPPORTED_LOOKS} or dict)."
                 )
+
+        if manifest.get("sync_mode") == "fixed":
+            duration = scene.get("duration_sec")
+            if type(duration) not in (float, int) or not 0 < duration < float("inf"):
+                raise ValueError(f"{key}: fixed timing requires a positive duration_sec.")
+            frames = max(1, round(duration * manifest.get("fps", 30)))
+            for event in scene.get("events", []):
+                if not isinstance(event, dict) or type(event.get("frame")) is not int or not 0 <= event["frame"] < frames:
+                    raise ValueError(f"{key}: event frame must be an integer in [0, {frames}).")
+            continue
 
         clauses = scene.get("clauses")
         if not isinstance(clauses, list) or not clauses:

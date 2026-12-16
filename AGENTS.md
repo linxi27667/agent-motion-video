@@ -1,5 +1,7 @@
 # Creating a film
 
+For an editable film starter, select `amv author --mode explainer`, `--mode animation` or `--mode cinematic`. Use the matching `amv spec --mode` brief. Adapt each example to the requested story, including its audio. For fixed-time films keep the scene durations, event frames and score aligned. For the WebGL2 corridor example, see [SECTOR 07](examples/sector-07/README.md) for the material, lighting and motion controls. Verify the project-local score and review the event frames before export.
+
 For step-by-step tutorials with real diagrams, recordings or screenshots, use [教程视频](README.md#教程视频--v11) and `amv author --profile tutorial`. Keep this profile's continuous Yunxi takes, original-tempo music, and cue-based gain changes unless directed otherwise. Tie each cut to a spoken clause, show the source before zooming in, and mark only the detail under discussion. Preview both audio stems with `amv soundtrack` before rendering. Keep private footage, voice caches and local paths out of examples.
 
 For a new film, follow [Original films](README.md#原创视频--original-films). Run `amv author --look <studio_dark|editorial_paper|optical_macro|ink_gold>` and write an original script and shot sequence for the requested subject. Keep the studio's signature Yunxi voice (`1.05x`) and bundled `1.00x` music unless the user asks for an audio change.

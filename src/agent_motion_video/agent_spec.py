@@ -15,6 +15,7 @@ from .director import (
     recommend_scene_direction,
     resolve_auto_palette,
 )
+from .modes import MODE_GUIDES, starter
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES
 
 
@@ -23,12 +24,36 @@ def build_agent_authoring_spec(
     palette: str = "auto",
     topic: str = "",
     aspect: str = "16:9",
+    mode: str | None = None,
 ) -> dict:
     """Return structured JSON specification & autonomous creative brief for LLM/Subagent authoring."""
     if theme not in SUPPORTED_THEMES:
         raise ValueError(f"Unsupported theme '{theme}'. Choose from {SUPPORTED_THEMES}.")
     if aspect not in SUPPORTED_ASPECTS:
         raise ValueError(f"Unsupported aspect '{aspect}'. Choose from {SUPPORTED_ASPECTS}.")
+
+    if mode is not None:
+        width, height = (1080, 1920) if aspect == "9:16" else (1920, 1080)
+        sample = starter(mode, topic, width, height)
+        return {
+            "engine": "agent-motion-video",
+            "version": __version__,
+        "video_modes": MODE_GUIDES,
+            "mode": mode,
+            **MODE_GUIDES[mode],
+            "topic": topic,
+            "aspect": aspect,
+            "create": f'amv author --mode {mode} --aspect {aspect} --dir film --title "Film"',
+            "example_manifest": sample,
+            "workflow": [
+                "Rewrite the example scenes and their shots.js callbacks for the subject, including audio.",
+                "Use window.prepareStudio(manifest) for reusable resources.",
+                "Implement window.shots[key]({ctx,width,height,t,scene,cueIndex,cueProgress}) deterministically.",
+                "amv audit --manifest film/manifest.json --check-layout --check-motion",
+                "amv render --manifest film/manifest.json --quality fine --out film.mp4",
+                "amv audit --video film.mp4",
+            ],
+        }
 
     resolved_palette = resolve_auto_palette(palette=palette, title=topic, theme=theme)
     if resolved_palette not in SUPPORTED_PALETTES:

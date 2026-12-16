@@ -215,7 +215,8 @@ def audit_html_layout_headless(
             clause_specs = normalize_scene_clauses(
                 sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses")
             )
-            subtitles = [clause.sub_html for clause in clause_specs] or ["Sample"]
+            fixed = manifest.get("sync_mode") == "fixed"
+            subtitles = [clause.sub_html for clause in clause_specs] or ["" if fixed else "Sample"]
             n_cues = len(subtitles)
             zooms_seen: list[float] = []
             foci_seen: list[tuple[float, float]] = []
@@ -223,6 +224,11 @@ def audit_html_layout_headless(
             best_mean_delta = 0.0
 
             cue_samples = (0.0, 0.22, 0.52, 0.85, 1.0) if is_studio else (0.22, 0.52, 0.85)
+            if fixed and n_cues == 1:
+                last = max(1, round(sc["duration_sec"] * manifest.get("fps", 30)) - 1)
+                beats = {min(last, max(0, e["frame"] + delta)) / last
+                         for e in sc.get("events", []) for delta in (-1, 0, 1)}
+                cue_samples = sorted(set(cue_samples) | beats)
             for c_i in range(n_cues):
                 cue_grids: list[list[int]] = []
                 for cp in cue_samples:

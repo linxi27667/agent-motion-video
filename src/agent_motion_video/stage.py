@@ -34,6 +34,8 @@ def build_browser_launch_args(*, force_software_gl: bool = False) -> list[str]:
                 "--enable-unsafe-swiftshader",
             ]
         )
+    else:
+        args.append("--enable-gpu")
     return args
 
 

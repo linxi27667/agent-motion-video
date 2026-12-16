@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SECTOR 07 / 断电 · AgentVideo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f0f4f5;background:#050709;font:13px system-ui,"Microsoft YaHei",sans-serif;overflow:hidden}
+main{position:fixed;inset:0;display:grid;place-items:center}
+canvas{width:min(100vw,177.7778vh);height:auto;aspect-ratio:16/9;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+footer{position:fixed;bottom:0;left:0;right:0;background:linear-gradient(transparent,#030507e8);padding:50px 3vw 18px;transition:opacity .25s;display:flex;flex-wrap:wrap;gap:13px;align-items:center}
+footer.sleep:not(:hover):not(:focus-within){opacity:0}
+button{font:inherit;background:transparent;border:0;color:inherit;padding:7px;cursor:pointer}
+button:hover,button[aria-pressed=true]{color:#74e4dd}
+input{width:100%;height:3px;accent-color:#9ae9db;cursor:pointer}
+output,b{font:13px ui-monospace,monospace;letter-spacing:.07em}b{margin-right:auto;letter-spacing:.18em;font-weight:bold}
+#status{position:fixed;top:14px;left:3%;color:#fff;background:#0b1216bb;padding:10px}#status:empty{display:none}
+@media(max-width:700px){b{display:none}footer{gap:6px;justify-content:center}output{font-size:11px}button{font-size:12px;padding:4px}}
+#tune{position:fixed;right:3vw;bottom:105px;background:#0a1015ef;border:1px solid #ddeefe21;border-radius:12px;padding:16px 18px;width:min(310px,94vw);max-height:calc(100dvh - 120px);overflow:auto;backdrop-filter:blur(12px)}
+#tune h2{margin:0 0 16px;font-size:14px;letter-spacing:.1em;font-weight:550}
+#tune label{display:grid;gap:7px;grid-template-columns:72px 1fr 42px;align-items:center;margin-bottom:12px;font-size:13px;color:#dce5e5}
+#tune span{text-align:right;font:12px ui-monospace,monospace;color:#9ae9db}
+#tune button{margin-right:12px;background:#fff1;border-radius:5px;font-size:12px}
+#tune pre{white-space:pre-wrap;font-size:11px;color:#b4eadd;margin:12px 0 0;user-select:all}
+@media(max-height:500px){#tune{bottom:76px;max-height:calc(100dvh - 84px)}}
+</style>
+<main><canvas width="1600" height="900" aria-label="断电 · 拖动画面可转动视角"></canvas></main>
+<footer>
+<input id="seek" aria-label="时间轴" type="range" min="0" max="12.967" step="0.001" value="0">
+<b>SECTOR 07</b><button id="play">暂停</button><output>00.00 / 13.00</output>
+<button id="sound">开启声音</button><button id="wire" aria-pressed="false">线框 W</button>
+<button id="settings" aria-expanded="false">画面调校</button><button id="reset">视角复位</button><button id="full">全屏</button>
+</footer>
+<section id="tune" hidden><h2>画面调校</h2><div id="controls"></div><button id="neutral">恢复默认</button><button id="params">查看项目参数</button><pre hidden></pre></section>
+<div id="status"></div>
+<script>/*SCENE*/</script>
+<script>/*SOUND*/</script>
+<script>
+(()=>{
+const $=s=>document.querySelector(s),c=$("canvas"),f=$("footer"),scrub=$("#seek"),options={wire:false,yaw:0,pitch:0};
+let render,playing=true,offset=0,clock=performance.now(),ctx,buffer,source,sound=false,drag=null,last=-1,fade;
+const now=()=>playing?(offset+(performance.now()-clock)/1000)%13:offset;
+function paint(force=false){
+ const t=now(),n=Math.floor(t*30);
+ if(!force&&n===last)return;
+ render(n/30,options);last=n;
+ $("output").textContent=t.toFixed(2).padStart(5,"0")+" / 13.00";scrub.value=t
+}
+function tick(){paint();requestAnimationFrame(tick)}
+function sync(){
+ if(source){source.stop();source=null}
+ if(sound&&playing){
+  source=ctx.createBufferSource();source.buffer=buffer;source.loop=true;
+  source.connect(ctx.destination);source.start(0,now())
+ }
+}
+function seek(t){offset=Math.max(0,Math.min(12.967,t));clock=performance.now();paint(true);sync()}
+function wake(){f.classList.remove("sleep");clearTimeout(fade);if(!$('#tune').hidden)return;if(playing)fade=setTimeout(()=>f.classList.add("sleep"),2600)}
+const knobs={wetness:'地面积水',haze:'雾气浓度',flashlight:'手电亮度',handheld:'手持晃动'};
+function params(){
+ const cinema=Object.fromEntries(Object.keys(knobs).map(k=>[k,options[k]]));
+ $('#tune pre').textContent=JSON.stringify({cinema},null,2)
+}
+for(const [name,label] of Object.entries(knobs)){
+ const row=document.createElement('label');
+ row.innerHTML=label+'<input type="range" min="0" max="2" step="0.05" value="1"><span>1.00</span>';
+ const range=row.querySelector('input');options[name]=1;
+ range.oninput=()=>{options[name]=+range.value;row.querySelector('span').textContent=options[name].toFixed(2);params();paint(true)};
+ $('#controls').appendChild(row)
+}
+$('#settings').onclick=()=>{const box=$('#tune');box.hidden=!box.hidden;$('#settings').setAttribute('aria-expanded',!box.hidden);wake()};
+$('#neutral').onclick=()=>{for(const k of Object.keys(knobs))options[k]=1;
+ for(const r of document.querySelectorAll('#controls input')){r.value=1;r.nextElementSibling.textContent='1.00'}
+ params();paint(true)};
+$('#params').onclick=()=>{params();const el=$('#tune pre');el.hidden=!el.hidden};
+$("#play").onclick=()=>{offset=now();clock=performance.now();playing=!playing;$("#play").textContent=playing?"暂停":"播放";sync();wake()};
+$("#wire").onclick=()=>{options.wire=!options.wire;$("#wire").setAttribute("aria-pressed",options.wire);$("#wire").textContent=options.wire?"实景 W":"线框 W";paint(true)};
+$("#reset").onclick=()=>{options.yaw=options.pitch=0;paint(true)};
+$("#full").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+$("#sound").onclick=async()=>{
+ if(!ctx){
+  ctx=new AudioContext();let tracks=sectorSound();
+  buffer=ctx.createBuffer(2,tracks[0].length,48000);
+  tracks.forEach((ch,k)=>buffer.copyToChannel(ch,k))
+ }
+ await ctx.resume();sound=!sound;$("#sound").textContent=sound?"静音":"开启声音";sync()
+};
+scrub.oninput=()=>seek(+scrub.value);
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY,options.yaw,options.pitch];c.setPointerCapture(e.pointerId)};
+c.onpointermove=e=>{
+ if(!drag)return;
+ options.yaw=Math.max(-.63,Math.min(.63,drag[2]+(drag[0]-e.clientX)/c.clientWidth*1.3));
+ options.pitch=Math.max(-.34,Math.min(.34,drag[3]+(e.clientY-drag[1])/c.clientHeight));
+ paint(true)
+};
+c.onpointerup=c.onpointercancel=()=>drag=null;
+addEventListener("pointermove",wake);addEventListener("pointerdown",wake);
+addEventListener("keydown",e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==="Escape"&&!$('#tune').hidden){$('#settings').click();return}
+ if(e.target.closest('#tune'))return;
+ if(e.code==="KeyW")$("#wire").click();
+ else if(e.code==="Space")$("#play").click();
+ else if(e.code==="ArrowLeft"||e.code==="ArrowRight"){
+  if(playing)$("#play").click();seek((Math.round(offset*30)+(e.code==="ArrowLeft"?-1:1))/30)
+ }else return;e.preventDefault();wake()
+});
+try{render=createSector(c);clock=performance.now();wake();tick()}catch(e){$("#status").textContent=e.message}
+})();
+</script></html>

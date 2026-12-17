@@ -153,12 +153,45 @@ _CANVAS_SAFEZONE_LUMA_JS = """() => {
 }"""
 
 
+def cinema_notes(scene: str, samples: list[tuple[float, list[int]]]) -> dict:
+    """Describe sampled canvas luma. These hints never contribute to pass/fail."""
+    notes = []
+    frames = []
+    previous = None
+    for t, grid in samples:
+        if not grid:
+            continue
+        ordered = sorted(grid)
+        n = len(grid)
+        low, high = ordered[n // 20], ordered[n * 19 // 20]
+        frame = {"t": round(t, 4), "p05": low, "p95": high, "mean": round(sum(grid) / n, 2)}
+        if high < 18:
+            notes.append({"t": frame["t"], "hint": "near_black"})
+        elif low > 238:
+            notes.append({"t": frame["t"], "hint": "near_white"})
+        elif high - low < 14:
+            notes.append({"t": frame["t"], "hint": "low_contrast"})
+        if previous is not None:
+            before, prev = previous
+            delta = sum(abs(x-y) for x, y in zip(grid, prev, strict=True)) / n
+            frame["mean_abs_change"] = round(delta, 2)
+            if delta > 75 or (delta < .6 and t - before >= .12):
+                notes.append({"from": round(before, 4), "t": frame["t"],
+                              "hint": "large_change" if delta > 75 else "possible_hold"})
+        frames.append(frame)
+        previous = t, grid
+    if not frames:
+        notes.append({"hint": "canvas_unavailable"})
+    return {"scene": scene, "frames": frames, "notes": notes}
+
+
 def audit_html_layout_headless(
     html_path: Path,
     manifest_path: Path | None = None,
     check_motion: bool = False,
     min_motion_ratio: float = 0.015,
     min_camera_span: float = 0.0,
+    check_cinema: bool = False,
 ) -> dict:
     """Run headless browser across scenes/cues to catch JS errors, AMVKit overlaps, safe-zone breaches, and static PPT slides."""
     from .renderer import detect_browser_executable
@@ -183,6 +216,7 @@ def audit_html_layout_headless(
     js_errors: list[str] = []
     layout_issues: list[dict] = []
     scene_motion: list[dict] = []
+    cinema: list[dict] = []
     checked_frames = 0
 
     with sync_playwright() as pw_ctx:
@@ -223,6 +257,7 @@ def audit_html_layout_headless(
             best_active_ratio = 0.0
             best_mean_delta = 0.0
 
+            samples = []
             cue_samples = (0.0, 0.22, 0.52, 0.85, 1.0) if is_studio else (0.22, 0.52, 0.85)
             if fixed and n_cues == 1:
                 last = max(1, round(sc["duration_sec"] * manifest.get("fps", 30)) - 1)
@@ -283,10 +318,13 @@ def audit_html_layout_headless(
                                 }
                             )
 
-                    if cp in (0.22, 0.52):
+                    if check_cinema or cp in (0.22, 0.52):
                         luma_grid = page.evaluate(_CANVAS_SAFEZONE_LUMA_JS)
                         if isinstance(luma_grid, list) and len(luma_grid) > 0:
-                            cue_grids.append(luma_grid)
+                            if check_cinema:
+                                samples.append((t_local, luma_grid))
+                            if cp in (0.22, 0.52):
+                                cue_grids.append(luma_grid)
 
                 if len(cue_grids) == 2 and len(cue_grids[0]) == len(cue_grids[1]):
                     g0, g1 = cue_grids[0], cue_grids[1]
@@ -298,6 +336,8 @@ def audit_html_layout_headless(
                         best_active_ratio = active_ratio
                         best_mean_delta = mean_delta
 
+            if check_cinema:
+                cinema.append(cinema_notes(sk, samples))
             zoom_span = (max(zooms_seen) - min(zooms_seen)) if len(zooms_seen) >= 2 else 0.0
             pan_px = 0.0
             if len(foci_seen) >= 2:
@@ -352,6 +392,7 @@ def audit_html_layout_headless(
         "layout_issue_count": len(layout_issues),
         "layout_issues": layout_issues,
         "scene_motion": scene_motion,
+        **({"cinema_advisory": cinema} if check_cinema else {}),
     }
 
 

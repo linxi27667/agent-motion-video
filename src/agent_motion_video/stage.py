@@ -39,8 +39,35 @@ def build_browser_launch_args(*, force_software_gl: bool = False) -> list[str]:
     return args
 
 
+def project_assets(project_dir: Path, manifest: dict):
+    """Read only explicitly named local files, after resolving links and parent components."""
+    assets = manifest.get("studio_assets", {})
+    if not isinstance(assets, dict):
+        raise ValueError("studio_assets must map names to project-relative paths.")
+    root = project_dir.resolve()
+    for name, filename in assets.items():
+        if not name or not isinstance(filename, str) or Path(filename).is_absolute():
+            raise ValueError(f"Invalid project asset: {name}")
+        file = (root / filename).resolve()
+        if not file.is_relative_to(root) or not file.is_file():
+            raise ValueError(f"Asset must be a file inside the project: {name}")
+        mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        yield name, mime, base64.b64encode(file.read_bytes()).decode("ascii")
+
+
 def load_stage(page: Page, studio_html: Path, manifest: dict, project_dir: Path) -> None:
     page.goto(studio_html.as_uri(), wait_until="load")
+    for name, mime, data in project_assets(project_dir, manifest):
+        page.evaluate(
+            """([name,type,encoded]) => {
+                const bytes = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+                (window.amvAssets ??= new Map()).set(name, {
+                    bytes, type, text: () => new TextDecoder().decode(bytes),
+                    url: "data:" + type + ";base64," + encoded
+                });
+            }""",
+            [name, mime, data],
+        )
     if manifest.get("sync_mode") == "paragraph":
         # Local file:// images taint the post-FX canvas. Inline only explicitly declared project assets.
         current = manifest.get("_render_scene")

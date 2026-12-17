@@ -23,7 +23,7 @@ MODE_GUIDES = {
         "label": "三维电影",
         "example": "断电",
         "sync_mode": "fixed",
-        "direction": "用 WebGL2 构建空间和材质。通过 scene.cinema 调整积水、雾量、手电和手持晃动，按事件帧检查动作与声音。",
+        "direction": "按故事自由设计场景、表演、材质、光影和声音，可用自制模型、导入素材或自写渲染器。断电样片的 scene.cinema 参数仅用于该样片。",
     },
 }
 
@@ -81,6 +81,7 @@ def starter(mode: str, title: str, width: int, height: int) -> dict:
         }
         beats = [("初落", 72), ("再跃落地", 128), ("越过深水", 194), ("抵岸", 245), ("萤火散开", 290)]
     else:
+        manifest["example"] = "sector-07"
         scene = {"key": "run", "label": "维修暗廊", "duration_sec": 13, "camera": {"yaw": 0, "pitch": 0}}
         scene["cinema"] = {"wetness": 1, "haze": 1, "flashlight": 1, "handheld": 1}
         render.update(scene_scale=1, shutter_samples=1)

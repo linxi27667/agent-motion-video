@@ -19,12 +19,30 @@ from .modes import MODE_GUIDES, starter
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES
 
 
+def creative_tools(aspect: str) -> dict:
+    return {
+        "blank": f'amv author --blank --aspect {aspect} --dir film --title "Film"',
+        "direction": "先根据题材独立设计世界、角色、事件和声音。样片仅供参考，可完全自创美术、模型、动画、镜头和渲染器。",
+        "timeline": "In a blank film, add scenes with key and duration_sec. Supply window.shots[key]({ctx,gl,width,height,scene,t}); t runs from 0 to 1. Score is optional.",
+        "assets": 'Optional manifest "studio_assets": {"hull":"art/hull.obj"}. In prepareStudio use amvAssets.get("hull").text(), .bytes or .url.',
+        "optional_tools": {
+            "AMV3D.Mesh": "grid, sphere, tube, ring, obj, upload. Material names or [roughness, metallic, emission].",
+            "AMV3D.stage": "stage(canvas,{name:mesh}) returns draw(camera,actors,lighting). Replace vertex or fragment GLSL or use your own renderer.",
+            "AMV3D.camera": "camera(eye,target,{mm,gate,roll,focus,aperture}) returns a basis and lens data.",
+            "motion": "AMV3D.spline(points,t), spring(seconds,frequency,damping), follow(path,t,response), chain(path,t,count,length,delay)",
+        },
+        "review": "amv audit --manifest film/manifest.json --check-cinema. Luma notes are advisory. Use styleframes to judge intent and visual quality.",
+        "reference": 'amv author --example ocean --dir study --title "Soundings"',
+    }
+
+
 def build_agent_authoring_spec(
     theme: str = "cinema",
     palette: str = "auto",
     topic: str = "",
     aspect: str = "16:9",
     mode: str | None = None,
+    blank: bool = False,
 ) -> dict:
     """Return structured JSON specification & autonomous creative brief for LLM/Subagent authoring."""
     if theme not in SUPPORTED_THEMES:
@@ -32,13 +50,31 @@ def build_agent_authoring_spec(
     if aspect not in SUPPORTED_ASPECTS:
         raise ValueError(f"Unsupported aspect '{aspect}'. Choose from {SUPPORTED_ASPECTS}.")
 
+    if blank:
+        if mode is not None:
+            raise ValueError("Choose --blank or --mode.")
+        tools = creative_tools(aspect)
+        tools.pop("reference")
+        return {
+            "engine": "agent-motion-video",
+            "version": __version__,
+            "topic": topic,
+            "aspect": aspect,
+            "create": tools.pop("blank"),
+            **tools,
+            "project": "Edit manifest.json and shots.js. Load reusable assets once in async window.prepareStudio(manifest). Derive motion from t for seeking and parallel renders.",
+            "sound": "Optional audio.voice_track points to a project-local mix. Set render.speed=1 for a real-time score.",
+            "preview": "amv styleframes --manifest film/manifest.json --samples-per-scene 3 --out review.jpg",
+            "render": "amv render --manifest film/manifest.json --capture png --out film.mp4",
+        }
     if mode is not None:
         width, height = (1080, 1920) if aspect == "9:16" else (1920, 1080)
         sample = starter(mode, topic, width, height)
         return {
             "engine": "agent-motion-video",
             "version": __version__,
-        "video_modes": MODE_GUIDES,
+            "video_modes": MODE_GUIDES,
+            "creative_tools": creative_tools(aspect),
             "mode": mode,
             **MODE_GUIDES[mode],
             "topic": topic,
@@ -46,10 +82,11 @@ def build_agent_authoring_spec(
             "create": f'amv author --mode {mode} --aspect {aspect} --dir film --title "Film"',
             "example_manifest": sample,
             "workflow": [
-                "Rewrite the example scenes and their shots.js callbacks for the subject, including audio.",
+                "Choose a blank project or adapt any parts of an example. Invent assets, shots and sound for the subject.",
                 "Use window.prepareStudio(manifest) for reusable resources.",
                 "Implement window.shots[key]({ctx,width,height,t,scene,cueIndex,cueProgress}) deterministically.",
-                "amv audit --manifest film/manifest.json --check-layout --check-motion",
+                "amv styleframes --manifest film/manifest.json --out review.jpg",
+                "amv audit --manifest film/manifest.json --check-cinema",
                 "amv render --manifest film/manifest.json --quality fine --out film.mp4",
                 "amv audit --video film.mp4",
             ],
@@ -64,6 +101,7 @@ def build_agent_authoring_spec(
     return {
         "engine": "agent-motion-video",
         "version": __version__,
+        "creative_tools": creative_tools(aspect),
         "tutorial": {
             "create": "amv author --profile tutorial --aspect 16:9 --dir ./lesson --title Subject",
             "preview": "amv soundtrack --manifest ./lesson/manifest.json --out-dir ./listen",

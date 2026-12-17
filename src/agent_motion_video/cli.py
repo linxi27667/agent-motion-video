@@ -190,6 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit = sub.add_parser(
         "audit", help="Verify rendered MP4 streams/frames, HTML anti-slop hygiene, and optional AMVKit layout overlap."
     )
+    p_audit.add_argument("--check-cinema", action="store_true", help="Add advisory luminance and continuity notes for a Studio manifest.")
     p_audit.add_argument("--video", default=None, type=Path, help="Rendered MP4 video path to inspect.")
     p_audit.add_argument("--html", default=None, type=Path, help="Optional studio.html template to lint.")
     p_audit.add_argument(
@@ -242,7 +243,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_spec = sub.add_parser(
         "spec", help="Output machine-verified AMVKit v0.7 contract & autonomous scene direction for LLM/Subagent authoring."
     )
-    p_spec.add_argument("--mode", choices=tuple(MODE_GUIDES))
+    spec_source = p_spec.add_mutually_exclusive_group()
+    spec_source.add_argument("--mode", choices=tuple(MODE_GUIDES))
+    spec_source.add_argument("--blank", action="store_true", help="Film interfaces without reference scenes or preset direction.")
     p_spec.add_argument("--theme", choices=list(SUPPORTED_THEMES), default="cinema", help="Target theme.")
     p_spec.add_argument(
         "--palette",
@@ -266,7 +269,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_author.add_argument("--title", required=True, help="Film title.")
     p_author.add_argument("--aspect", choices=SUPPORTED_ASPECTS)
     p_author.add_argument("--mode", choices=tuple(MODE_GUIDES), help="Create a ready-to-render film starter.")
+    p_author.add_argument("--blank", action="store_true", help="Empty fixed timeline without a preset, voice or score.")
+    p_author.add_argument("--example", choices=["ocean"], help="Copy an editable example.")
     gallery = sub.add_parser("showcase", help="Export all three modes as one standalone HTML preview.")
+    gallery.add_argument("--example", choices=["ocean"])
     gallery.add_argument("--out", required=True, type=Path)
     sub.add_parser("modes", help="List film modes.")
     p_author.add_argument("--profile", choices=["classic", "tutorial"], default="classic",
@@ -312,7 +318,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "showcase":
         try:
-            result = export_showcase(args.out)
+            if args.example:
+                from .ocean import export_ocean
+
+                result = export_ocean(args.out)
+            else:
+                result = export_showcase(args.out)
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -324,8 +335,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "author":
         try:
-            aspect = args.aspect or ("16:9" if args.mode else "9:16")
-            result = scaffold_studio(args.dir, args.title, aspect, look=args.look, profile=args.profile, mode=args.mode)
+            aspect = args.aspect or ("16:9" if args.mode or args.blank or args.example else "9:16")
+            result = scaffold_studio(args.dir, args.title, aspect, look=args.look, profile=args.profile, mode=args.mode,
+                                     blank=args.blank, example=args.example)
         except ValueError as exc:
             parser.error(str(exc))
         except FileExistsError as exc:
@@ -428,26 +440,34 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "audit":
-        if args.html is None and args.manifest and args.video is None:
+        if args.html is None and args.manifest and (args.video is None or args.check_cinema):
             manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
             args.html = args.manifest.parent / manifest.get("studio_html", "studio.html")
         if args.video is None and args.html is None:
             parser.error("audit requires --manifest, --html or --video")
+        if args.check_cinema and args.html is None:
+            parser.error("--check-cinema needs --manifest or --html")
         report: dict = {"passed": True}
         if args.html is not None:
+            advisory_only = args.check_cinema and not (args.check_layout or args.check_motion or args.min_camera_span > 0)
             html_res = audit_html_anti_slop(args.html)
             report["html_audit"] = html_res
-            report["passed"] = report["passed"] and html_res["passed"]
-            if args.check_layout or args.check_motion or args.min_camera_span > 0.0:
+            if not advisory_only:
+                report["passed"] = report["passed"] and html_res["passed"]
+            if args.check_cinema or args.check_layout or args.check_motion or args.min_camera_span > 0.0:
                 layout_res = audit_html_layout_headless(
                     args.html,
                     manifest_path=args.manifest,
                     check_motion=args.check_motion,
+                    check_cinema=args.check_cinema,
                     min_motion_ratio=args.min_motion_ratio,
                     min_camera_span=args.min_camera_span,
                 )
                 report["layout_audit"] = layout_res
-                report["passed"] = report["passed"] and layout_res["passed"]
+                if advisory_only:
+                    report["passed"] = not layout_res["js_errors"] and not layout_res.get("skipped_no_browser")
+                else:
+                    report["passed"] = report["passed"] and layout_res["passed"]
         if args.video is not None:
             ew = args.expected_width if args.expected_width > 0 else None
             eh = args.expected_height if args.expected_height > 0 else None
@@ -480,6 +500,7 @@ def main(argv: list[str] | None = None) -> int:
             topic=args.topic,
             aspect=args.aspect,
             mode=args.mode,
+            blank=args.blank,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

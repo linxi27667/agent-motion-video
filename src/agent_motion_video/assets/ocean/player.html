@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>听潮 · Soundings</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#02090e;color:#def5f5;font:14px system-ui;display:grid;place-items:center;min-height:100dvh}
+main{width:min(100vw,177.77dvh);position:relative}canvas{display:block;width:100%}
+nav{position:absolute;bottom:0;width:100%;display:flex;align-items:center;gap:1em;padding:5em 3% 2%;background:linear-gradient(transparent,#02090ed6);transition:opacity .4s}
+nav.hide{opacity:0}nav:hover,nav:focus-within{opacity:1}button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:.6em .2em}
+input{accent-color:#75e4da;flex:1;min-width:32px}output{font:13px monospace}b{letter-spacing:.28em}small{color:#acc8c9;letter-spacing:.15em}
+@media(max-width:660px){small,b{display:none}nav{gap:.62em}}
+</style>
+<main>
+<canvas width="1600" height="900" aria-label="听潮"></canvas>
+<audio preload="auto" src="data:audio/wav;base64,/*AUDIO*/"></audio>
+<nav><b>听潮</b><small>SOUNDINGS</small>
+<button id="play">播放</button><input type="range" min="0" step=".01" value="0" aria-label="时间">
+<output></output><button id="mute">静音</button><button id="full">全屏</button></nav>
+</main>
+<script>
+/*SCRIPTS*/
+const cuts=/*CUTS*/;
+const get=s=>document.querySelector(s),audio=get('audio'),canvas=get('canvas'),slider=get('input'),bar=get('nav');
+const total=cuts.reduce((v,s)=>v+s.duration_sec,0);
+slider.max=total;
+let draw,frameId,idle;
+function display(){
+ const t=audio.currentTime;let x=t;
+ for(const s of cuts){
+  if(x<s.duration_sec||s===cuts.at(-1)){
+   draw(t,s.key,Math.min(1,x/s.duration_sec),s.cinema);break
+  }
+  x-=s.duration_sec
+ }
+ slider.value=t;get('output').value=t.toFixed(1)+' / '+total+'s'
+}
+function tick(){display();if(!audio.paused)frameId=requestAnimationFrame(tick)}
+function wake(){clearTimeout(idle);bar.classList.remove('hide');idle=setTimeout(()=>{if(!audio.paused)bar.classList.add('hide')},1800)}
+function toggle(){if(audio.paused){if(audio.ended)audio.currentTime=0;audio.play()}else audio.pause()}
+audio.onplay=()=>{get('#play').textContent='暂停';wake();cancelAnimationFrame(frameId);tick()};
+audio.onpause=()=>{get('#play').textContent='播放';cancelAnimationFrame(frameId);display();wake()};
+get('#play').onclick=canvas.onclick=toggle;
+get('#mute').onclick=e=>{audio.muted=!audio.muted;e.target.textContent=audio.muted?'开声':'静音'};
+get('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+slider.oninput=()=>{audio.currentTime=+slider.value;display()};
+document.onpointermove=wake;
+document.onkeydown=e=>{if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}};
+try{draw=Soundings.setup(canvas);display()}catch(e){get('output').value=e.message;throw e}
+</script></html>

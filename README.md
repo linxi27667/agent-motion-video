@@ -2,6 +2,66 @@
 
 把逐句旁白和自己写的镜头编译成 MP4。Python 负责时间轴、配音与合成，Chromium 或 Edge 按帧调用 HTML/Canvas，FFmpeg 输出 H.264 / AAC。Agent 负责理解主题、写剧本、选择媒介和设计画面。
 
+## 从一句话开始原创电影 · v1.3
+
+给能操作本地项目的模型一句话即可。示例提示词如下。
+
+> 用 AgentVideo 从空白项目创作一部原创游戏电影，题材、美术、素材、动作、镜头和声音由你决定，看完关键帧后自行改进，交付成片和可编辑工程。
+
+`amv spec --blank` 只介绍接口，不带示例剧情、色板或分镜。`amv author --blank` 创建空白固定时间轴，不放入示例角色、旁白或配乐。每个场景在 `manifest.json` 提供 `key` 和 `duration_sec`，再在 `shots.js` 定义对应的函数。用 `audio.voice_track` 指向项目内的完整混音即可配乐。原来的三种模式仍可使用。
+
+```powershell
+uv sync --locked --dev
+uv run amv spec --blank --topic "自定主题"
+uv run amv author --blank --dir film --title "片名"
+# 编写 film/manifest.json 和 film/shots.js 后预览
+uv run amv styleframes --manifest film/manifest.json --samples-per-scene 3 --out review.jpg
+uv run amv audit --manifest film/manifest.json --check-cinema
+uv run amv render --manifest film/manifest.json --capture png --out film.mp4
+```
+
+### 自选素材与渲染
+
+新项目可选用 `window.AMV3D`。可以只借用摄影或动作函数，也能直接使用 Canvas、WebGL2、自定义 GLSL 或自带渲染库。使用本地资产时，在清单顶层添加 `"studio_assets": {"shell": "art/shell.obj", "albedo": "art/surface.png"}`，渲染器会在 `prepareStudio` 前读取显式声明的项目内文件。用 `amvAssets.get("albedo").url` 加载图片，用 `.bytes` 获取二进制，用 `.text()` 读文本。自带加载器可解析其他格式。请使用有权使用的素材。
+
+例如在空白项目添加 `"scenes": [{"key":"orbit","duration_sec":4}]`。下面的 `shots.js` 可独立运行。若已声明模型，便会选用它。
+
+```js
+let draw;
+window.prepareStudio = m => {
+  const mesh = new AMV3D.Mesh();
+  const shell = window.amvAssets?.get("shell");
+  if (shell) mesh.obj(shell.text(), { material: [.24, .76, 0], color: 0xd97c46 });
+  else mesh.ring([0,0,0], [0,0,1], 1, .22, 0xd97c46, "brass");
+  const surface = document.createElement("canvas");
+  surface.width = m.width;
+  surface.height = m.height;
+  const render = AMV3D.stage(surface, { shell: mesh });
+  draw = (ctx, t) => {
+    const lens = AMV3D.camera([0, .6, 5], [0,0,0], { mm: 39 });
+    render(lens, { shell: { rotation: [.6, t * Math.PI, .1] } });
+    ctx.drawImage(surface, 0, 0);
+  };
+};
+window.shots = { orbit({ctx, t}) { draw(ctx, t); } };
+```
+
+- `Mesh` 支持曲面、球体、变径管、环与静态 OBJ。OBJ 支持 UV、法线、负索引与凸多边形扇形剖分，复杂凹面请先三角化。材质可用名称或自定粗糙度、金属度、发光强度。默认光照不解析 MTL、骨骼或贴图。
+- `stage(canvas, models, {vertex, fragment})` 可替换着色器。绘制时第三个参数可调 `key, flux, sky, ground, haze, density, exposure, background`，结束可调用 `draw.dispose()`。镜头的 `focus` 和 `aperture` 可供自定义景深处理使用。默认材质使用近似环境光和微表面高光，不含阴影贴图。
+- `spline`、`spring`、`follow` 和 `chain` 按时间求值。跟随函数和链条可能采样负时间，按需将轨迹起点前的值设为初始姿态。避免依赖上一帧的可变状态，以便乱序定位和并行导出。
+- `--check-cinema` 对画布中心区域抽样，记录亮度分位数与相邻样本变化。低对比度、明暗极端、可能静止及大幅变化仅供回看。抽样无法判断解剖、穿模、创意或真实感，也不覆盖所有 DOM 元素。单独使用时，缺少浏览器、执行错误等技术故障仍会报错。显式追加旧的严格检查选项可沿用原判定。
+
+### 深海样片《听潮》
+
+```powershell
+uv run amv showcase --example ocean --out Soundings.html
+uv run amv author --example ocean --dir ocean --title "听潮"
+uv run amv render --manifest ocean/manifest.json --out Soundings.mp4 --capture png
+```
+
+单文件 HTML 可离线播放、拖动、开关声音和全屏，需要 WebGL2。可编辑项目分为造型 `models.js`、水体与光照 `render.js`、摄影与时间轴 `shots.js`。可在各镜头 `cinema` 对象调整 `density`、`power`、`exposure` 或 `tint`。混音由 [ocean.py](src/agent_motion_video/ocean.py) 合成。示例专属的镜头、形变和材质规则只存在于该样片中。改编《断电》时，删除清单中的 `"example": "sector-07"` 即可自行定义同名的场景参数。离线播放页使用内置原版，改编工程通过自己的清单预览及导出。
+
+
 ## 三种视频模式 · v1.2
 
 先运行 `uv sync --locked --dev`，再运行 `uv run amv showcase --out AgentVideo.html`。用浏览器打开 HTML 即可离线切换三部样片。播放页会按窗口宽高重新构图，默认静音。三维片有灯光闪烁和突然靠近的怪物，需要 WebGL2。

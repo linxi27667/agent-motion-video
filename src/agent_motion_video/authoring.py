@@ -31,6 +31,8 @@ def scaffold_studio(
     look: str | None = None,
     profile: str = "classic",
     mode: str | None = None,
+    blank: bool = False,
+    example: str | None = None,
 ) -> dict:
     """Create a blank film workspace without replacing existing creative work."""
     if aspect not in SUPPORTED_ASPECTS:
@@ -73,6 +75,19 @@ def scaffold_studio(
         "  // }\n"
         "};\n"
     )
+    if blank or example:
+        if mode is not None or profile != "classic" or (blank and example):
+            raise ValueError("Choose only one of --blank, --example, --mode or --profile tutorial.")
+        if example and example != "ocean":
+            raise ValueError(f"Unknown example: {example}")
+        starter_shots = (
+            "// Define one function per scene key. t runs from 0 to 1.\n"
+            "// Optional async window.prepareStudio(manifest) runs once before frame sampling.\n"
+            "window.shots = {};\n"
+        )
+        manifest_payload.pop("tts", None)
+        manifest_payload.update(sync_mode="fixed", bgm={"enabled": False}, audio={})
+        manifest_payload["render"].update(speed=1, crf=16)
     if mode is not None:
         if profile != "classic":
             raise ValueError("Use --mode or --profile tutorial separately.")
@@ -84,8 +99,25 @@ def scaffold_studio(
         "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
         "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
         "amv_craft.js": _AMV_CRAFT_JS.read_text(encoding="utf-8"),
+        "amv_3d.js": (_ASSETS_DIR / "amv_3d.js").read_text(encoding="utf-8-sig"),
         "shots.js": starter_shots,
     }
+    if example == "ocean":
+        from .ocean import OCEAN, score, timeline
+
+        manifest_payload.update(
+            mode="cinematic",
+            example="ocean",
+            scenes=timeline(),
+            audio={"voice_track": "score.wav", "trim_to_timeline": True},
+        )
+        files["manifest.json"] = json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n"
+        files["score.wav"] = score()
+        for name in ("models.js", "render.js", "shots.js"):
+            files[name] = (OCEAN / name).read_text(encoding="utf-8-sig")
+        files["studio.html"] = str(files["studio.html"]).replace(
+            '<script src="shots.js">', '<script src="models.js"></script>\n<script src="render.js"></script>\n<script src="shots.js">'
+        )
     if profile == "tutorial":
         files["tutorial.js"] = (_ASSETS_DIR / "tutorial.js").read_text(encoding="utf-8")
         files["studio.html"] += '\n<script src="tutorial.js"></script>\n'
@@ -107,6 +139,7 @@ def scaffold_studio(
         "manifest": str(target_dir / "manifest.json"),
         "look": look or "none",
         **({"mode": mode} if mode else {}),
+        **({"example": example} if example else {}),
         "next": MODE_GUIDES[mode]["direction"] if mode else "Write scenes in manifest.json and shots.js, inspect with `amv styleframes`, then audit and render.",
     }
 
@@ -141,7 +174,7 @@ def validate_studio(manifest: dict) -> None:
         if key in keys:
             raise ValueError(f"Duplicate scene key: {key}")
         keys.add(key)
-        if manifest.get("mode") == "cinematic":
+        if manifest.get("mode") == "cinematic" and manifest.get("example") == "sector-07":
             cinema = scene.get("cinema", {})
             if not isinstance(cinema, dict):
                 raise ValueError(f"{key}: cinema must be an object.")

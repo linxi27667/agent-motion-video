@@ -11,6 +11,7 @@ from agent_motion_video.cli import main
 from agent_motion_video.modes import ASSETS, MODE_GUIDES
 from agent_motion_video.renderer import apply_quality, detect_browser_executable
 from agent_motion_video.showcase import export_showcase
+from agent_motion_video.stage import build_browser_launch_args
 
 
 @pytest.mark.parametrize("mode", MODE_GUIDES)
@@ -73,22 +74,53 @@ def test_offline_modes_and_rotation(tmp_path):
     with pytest.raises(FileExistsError):
         export_showcase(path)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=detect_browser_executable(), args=["--enable-gpu"])
+        browser = pw.chromium.launch(
+            executable_path=detect_browser_executable(), args=build_browser_launch_args()
+        )
         page = browser.new_page(viewport={"width": 960, "height": 660}, offline=True)
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.goto(path.as_uri())
+
+        # Sample the canvas itself after seeking. A compositor screenshot can still
+        # contain the previous presentation on slow ANGLE or SwiftShader machines.
+        def sample(second):
+            return page.evaluate(
+                """second => {
+                play(false);
+                seek(second);
+                const surface = document.createElement("canvas");
+                surface.width = 96;
+                surface.height = 54;
+                const g = surface.getContext("2d", {willReadFrequently: true});
+                g.drawImage(document.querySelector("canvas"), 0, 0, 96, 54);
+                const rgba = g.getImageData(0, 0, 96, 54).data;
+                const luma = [];
+                for (let i = 0; i < rgba.length; i += 4) {
+                    luma.push((rgba[i] + 2 * rgba[i+1] + rgba[i+2]) >> 2);
+                }
+                return luma;
+            }""",
+                second,
+            )
+
+        def delta(a, b):
+            return sum(abs(x - y) for x, y in zip(a, b, strict=True)) / len(a)
+
         for key in ["explainer", "animation", "cinematic"]:
             page.locator(f'[data-key="{key}"]').click()
-            page.evaluate("()=>{play(false);seek(1)}")
-            assert not page.locator("#msg").inner_text()
-            first = page.locator("canvas").screenshot()
-            page.evaluate("seek(5.2)")
-            assert first != page.locator("canvas").screenshot()
-            page.evaluate("seek(1)")
-            assert first == page.locator("canvas").screenshot()
+            first = sample(1)
+            assert not page.locator("#msg").inner_text(), key
+            assert page.locator("canvas").is_visible()
+            assert max(first) - min(first) > 30, f"{key} appears blank"
+            other = sample(5.2)
+            assert max(other) - min(other) > 30, f"{key} disappeared after seeking"
+            assert delta(first, other) > 2, f"{key} failed to advance"
+            assert delta(first, sample(1)) < 1, f"{key} failed to reproduce the opening pose"
         page.set_viewport_size({"width": 390, "height": 760})
         page.wait_for_function("canvas.width === 900 && canvas.height === 1600")
+        portrait = sample(1)
+        assert max(portrait) - min(portrait) > 30
         assert not page.locator("#msg").inner_text()
         assert not errors
         browser.close()

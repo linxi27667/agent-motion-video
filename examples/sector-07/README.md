@@ -27,7 +27,7 @@ uv run amv render --manifest examples/sector-07/manifest.json --quality fine --o
 uv run amv audit --video Sector-07.mp4 --expected-width 1920 --expected-height 1080
 ```
 
-默认 30 fps，390 帧。独立 HTML 使用 1600 × 900 单次实时采样，在较慢的显卡上可能跳帧。精修模式在 2592 × 1458 绘制，每帧在 1/60 秒的曝光窗口内取三次样，缩小并合成为 1920 × 1080。改成 `--quality draft` 可以快速检查节奏。
+默认 30 fps，390 帧。独立 HTML 使用 1600 × 900 单次实时采样，在较慢的显卡上可能跳帧。检测到 SwiftShader 等软件渲染器时，实时预览内部缓冲区的长边上限为 800 像素，导出尺寸不受影响。精修模式在 2592 × 1458 绘制，每帧在 1/60 秒的曝光窗口内取三次样，缩小并合成为 1920 × 1080。改成 `--quality draft` 可以快速检查节奏。
 
 ## 渲染与动作
 

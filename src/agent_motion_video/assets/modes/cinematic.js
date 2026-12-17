@@ -986,9 +986,17 @@ function pose(t,options={}){
  return {eye,front,right,top,hand,handR,handU,beam,lamp,body,monsterZ,jaw,charge,panic}
 }
 window.sectorPose=pose;
-function init(canvas){
+function init(canvas,preview=false){
  const g=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});
  if(!g)throw Error("需要 WebGL 2，请启用浏览器硬件加速");
+ // Software rasterizers cannot sustain the full-size interactive pipeline.
+ // Limit preview buffers only. Frame exports always honor the requested scale.
+ const info=preview && g.getExtension('WEBGL_debug_renderer_info');
+ const software=info&&/swiftshader|llvmpipe|software rasterizer|basic render driver|warp/i.test(g.getParameter(info.UNMASKED_RENDERER_WEBGL));
+ if(software && Math.max(canvas.width,canvas.height)>800){
+  const scale=800/Math.max(canvas.width,canvas.height);
+  canvas.width=Math.round(canvas.width*scale);canvas.height=Math.round(canvas.height*scale)
+ }
  const main=compile(g,vs,fs),post=compile(g,flat,fx);
  const env=corridor(),beast=creature(),lamp=torchModel(),floor=new Mesh();
  floor.quad([0,0,15],[4.25,0,0],[0,0,38],0x333333,9,true);
@@ -1068,7 +1076,7 @@ function init(canvas){
  precision highp float;
  flat in int M;
  void main(){if(M==7||M==8||M==24||M==25||M>=30)discard;}`);
- const cell=canvas.width>1700?1024:768,grid=cell*3;
+ const cell=software?384:canvas.width>1700?1024:768,grid=cell*3;
  const shadowFbo=g.createFramebuffer(),atlas=g.createTexture();
  bind(6,atlas);g.texImage2D(g.TEXTURE_2D,0,g.DEPTH_COMPONENT24,grid,grid,0,g.DEPTH_COMPONENT,g.UNSIGNED_INT,null);
  for(const p of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,p,g.LINEAR);
@@ -1140,7 +1148,7 @@ window.prepareStudio=m=>{
  const scale=m.render?.scene_scale||1;
  film.width=Math.round(m.width*scale);film.height=Math.round(m.height*scale);
  samples=m.render?.shutter_samples||1;
- draw=init(film);
+ draw=init(film,m.preview===true);
 };
 window.shots={run:({ctx,t,width,height,scene})=>{
  const time=t*(13-1/30);

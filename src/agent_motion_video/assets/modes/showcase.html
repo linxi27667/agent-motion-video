@@ -99,7 +99,7 @@ function select(key){
  $('#marks').innerHTML=marks.map(t=>'<i style="left:'+100*t/duration+'%"></i>').join('');
  try{
   const view=key+(tall?'-tall':'-wide');
-  if(!players.has(view)){const e=engines[key]();e.prepareStudio?.(film);players.set(view,e)}
+  if(!players.has(view)){const e=engines[key]();e.prepareStudio?.({...film,preview:true});players.set(view,e)}
   engine=players.get(view);
   draw();play(true)
  }catch(e){$('#msg').textContent=key==='cinematic'?'三维模式需要 WebGL2，请启用浏览器硬件加速。':e.message}

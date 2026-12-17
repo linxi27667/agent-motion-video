@@ -103,6 +103,6 @@ addEventListener("keydown",e=>{
   if(playing)$("#play").click();seek((Math.round(offset*30)+(e.code==="ArrowLeft"?-1:1))/30)
  }else return;e.preventDefault();wake()
 });
-try{render=createSector(c);clock=performance.now();wake();tick()}catch(e){$("#status").textContent=e.message}
+try{render=createSector(c,true);clock=performance.now();wake();tick()}catch(e){$("#status").textContent=e.message}
 })();
 </script></html>

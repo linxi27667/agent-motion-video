@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <rect width="1920" height="1080" fill="#1B0E12"/>
+  <defs>
+    <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#3B1D26" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#grid)"/>
+  <!-- Unrouted / congested PCB illustration -->
+  <rect x="260" y="180" width="1400" height="720" rx="28" fill="#171216" stroke="#5A2A34" stroke-width="4"/>
+  <!-- Tangled red ratsnest & clearance violations -->
+  <g stroke="#FF5252" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.9">
+    <path d="M 480 340 C 680 280, 740 520, 960 440 S 1220 620, 1460 360"/>
+    <path d="M 480 420 C 700 620, 860 280, 1080 560 S 1320 340, 1460 520"/>
+    <path d="M 480 520 C 720 400, 780 680, 1040 420 S 1260 660, 1460 640"/>
+    <path d="M 540 720 L 920 300 L 1320 740"/>
+    <path d="M 620 260 L 1000 760 L 1380 280"/>
+  </g>
+  <!-- Highlighted conflict zones -->
+  <circle cx="880" cy="460" r="86" fill="#FF4D4F" fill-opacity="0.16" stroke="#FF4D4F" stroke-width="4" stroke-dasharray="14 10"/>
+  <circle cx="1140" cy="540" r="74" fill="#FF4D4F" fill-opacity="0.16" stroke="#FF4D4F" stroke-width="4" stroke-dasharray="14 10"/>
+  <!-- Chips -->
+  <rect x="420" y="310" width="160" height="240" rx="12" fill="#2A1E24" stroke="#C96A78" stroke-width="3"/>
+  <rect x="1340" y="310" width="160" height="360" rx="12" fill="#2A1E24" stroke="#C96A78" stroke-width="3"/>
+  <rect x="830" y="250" width="180" height="120" rx="10" fill="#2A1E24" stroke="#FF7875" stroke-width="3"/>
+  <text x="500" y="438" fill="#FFB3B8" font-family="Consolas, monospace" font-size="28" text-anchor="middle" font-weight="bold">MCU</text>
+  <text x="1420" y="500" fill="#FFB3B8" font-family="Consolas, monospace" font-size="28" text-anchor="middle" font-weight="bold">I/O</text>
+  <text x="920" y="320" fill="#FFB3B8" font-family="Consolas, monospace" font-size="24" text-anchor="middle" font-weight="bold">PWR</text>
+  <text x="880" y="468" fill="#FFD1D1" font-family="Consolas, monospace" font-size="24" text-anchor="middle" font-weight="bold">14 DRC</text>
+  <text x="1140" y="548" fill="#FFD1D1" font-family="Consolas, monospace" font-size="24" text-anchor="middle" font-weight="bold">SHORT</text>
+</svg>

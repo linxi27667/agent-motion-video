@@ -14,8 +14,11 @@ _ASSETS_DIR = Path(__file__).with_name("assets")
 _STUDIO_HTML = _ASSETS_DIR / "studio.html"
 _AMV_CRAFT_JS = _ASSETS_DIR / "amv_craft.js"
 _AMV_RECIPES_JS = _ASSETS_DIR / "amv_recipes.js"
+_LAUNCH_JS = _ASSETS_DIR / "launch.js"
 
 STUDIO_FORMAT = "amv-studio-1"
+SUPPORTED_PROFILES = ("classic", "tutorial", "launch")
+SUPPORTED_LAUNCH_LAYOUTS = ("full_bleed", "split_wipe", "cinema_pan", "hero_kpi")
 SUPPORTED_LOOKS = (
     "none",
     "studio_dark",
@@ -64,18 +67,32 @@ def scaffold_studio(
         manifest_payload["tts"] = {"voice": manifest_payload["tts"]["voice"], "rate": "+5%"}
         manifest_payload["render"].update(speed=1.055, supersample=1.0)
         manifest_payload["bgm"] = {"enabled": True, "mode": "bundled", "gain": 0.315, "start_sec": 0.0}
+    elif profile == "launch":
+        manifest_payload["profile"] = "launch"
+        manifest_payload["sync_mode"] = "paragraph"
+        effective_look = look or "studio_dark"
+        if effective_look != "none":
+            manifest_payload["look"] = effective_look
+        manifest_payload["tts"] = {"voice": manifest_payload["tts"]["voice"], "rate": "+5%"}
+        manifest_payload["render"].update(capture="png", speed=1.055, supersample=1.0)
+        manifest_payload["bgm"] = {"enabled": True, "mode": "bundled", "gain": 0.28, "start_sec": 0.0}
     elif profile != "classic":
         raise ValueError(f"Unknown studio profile: {profile}")
     manifest_payload["scenes"] = []
 
     starter_shots = (
         "window.shots = {\n"
-        "  // scene_key({ ctx, gl, shader, craft, look, width, height, t, cueIndex, cueProgress }) {\n"
-        "  //   shader.preset('volumetric_fog', { u_time: t * 3.0 });\n"
-        "  //   craft.type.headline(ctx, { eyebrow: 'ACT 01', title: 'Scene Title', x: 96, y: 100 });\n"
+        "  // scene_key({ ctx, gl, shader, craft, launch, transparentBase, look, width, height, t, cueIndex, cueProgress }) {\n"
+        "  //   // Full creative freedom: custom Canvas/WebGL2, AMVRecipes, or launch.drawFullBleed / drawSplitWipe / drawCinemaPan / drawHeroKpi\n"
         "  // }\n"
         "};\n"
     )
+    if profile == "launch":
+        starter_shots = (
+            "// Full-bleed launch mode: scenes auto-bind from layout/video/before+after/figure/kpi.\n"
+            "// Define window.shots[scene_key] only when you want custom Canvas/WebGL2 choreography.\n"
+            "window.shots = {};\n"
+        )
     if blank or example:
         if mode is not None or profile != "classic" or (blank and example):
             raise ValueError("Choose only one of --blank, --example, --mode or --profile tutorial.")
@@ -123,6 +140,9 @@ def scaffold_studio(
     if profile == "tutorial":
         files["tutorial.js"] = (_ASSETS_DIR / "tutorial.js").read_text(encoding="utf-8")
         files["studio.html"] += '\n<script src="tutorial.js"></script>\n'
+    elif profile == "launch":
+        files["launch.js"] = _LAUNCH_JS.read_text(encoding="utf-8")
+        files["studio.html"] += '\n<script src="launch.js"></script>\n'
     if mode in {"animation", "cinematic"}:
         files["score.wav"] = (ASSETS / f"{mode}.wav").read_bytes()
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -152,6 +172,9 @@ def validate_studio(manifest: dict) -> None:
         return
     if "mode" in manifest and manifest["mode"] not in tuple(MODE_GUIDES):
         raise ValueError(f"Unsupported mode: {manifest['mode']}")
+    profile = manifest.get("profile")
+    if profile is not None and profile not in SUPPORTED_PROFILES:
+        raise ValueError(f"Unsupported profile '{profile}' (expected one of {SUPPORTED_PROFILES}).")
     if manifest.get("mode") == "cinematic":
         render = manifest.get("render") or {}
         scale, samples = render.get("scene_scale", 1), render.get("shutter_samples", 1)
@@ -168,6 +191,8 @@ def validate_studio(manifest: dict) -> None:
     if not isinstance(scenes, list) or not scenes:
         raise ValueError("Write at least one scene in manifest.json before auditing or rendering.")
 
+    from .video_track import parse_transition_spec, parse_video_spec
+
     keys: set[str] = set()
     for index, scene in enumerate(scenes, 1):
         key = scene.get("key") if isinstance(scene, dict) else None
@@ -176,6 +201,15 @@ def validate_studio(manifest: dict) -> None:
         if key in keys:
             raise ValueError(f"Duplicate scene key: {key}")
         keys.add(key)
+        if "video" in scene and scene["video"] is not None:
+            parse_video_spec(scene["video"], key)
+        if "transition" in scene and scene["transition"] is not None:
+            parse_transition_spec(scene["transition"], key)
+        if "layout" in scene and scene["layout"] is not None and profile == "launch":
+            if scene["layout"] not in SUPPORTED_LAUNCH_LAYOUTS:
+                raise ValueError(
+                    f"{key}: unsupported launch layout '{scene['layout']}' (expected one of {SUPPORTED_LAUNCH_LAYOUTS})."
+                )
         if manifest.get("mode") == "cinematic" and manifest.get("example") == "sector-07":
             cinema = scene.get("cinema", {})
             if not isinstance(cinema, dict):

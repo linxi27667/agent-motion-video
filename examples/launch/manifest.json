@@ -1,0 +1,114 @@
+{
+  "format": "amv-studio-1",
+  "profile": "launch",
+  "title": "Next-Gen Hardware Launch Demo",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "sync_mode": "paragraph",
+  "look": "studio_dark",
+  "show_progress": false,
+  "render": {
+    "capture": "png",
+    "supersample": 1.0,
+    "speed": 1.055,
+    "motion_blur_samples": 1
+  },
+  "tts": {
+    "voice": "zh-CN-YunxiNeural",
+    "rate": "+5%"
+  },
+  "bgm": {
+    "enabled": true,
+    "mode": "bundled",
+    "gain": 0.28,
+    "start_sec": 0.0
+  },
+  "scenes": [
+    {
+      "key": "hero_open",
+      "layout": "hero_kpi",
+      "theme": "obsidian_gold",
+      "badge": "LAUNCH EDITION",
+      "eyebrow": "FOUR-LAYER ENGINE",
+      "kpi": "0 DRC",
+      "headline": "从冲突草图到可量产成品",
+      "subhead": "满屏视觉 · 实机视频轨 · 跨幕转场",
+      "clauses": [
+        {
+          "tts": "告别拥挤的小框模板，迎接满屏发布会级呈现。",
+          "sub": "告别小框模板 · 迎接 *满屏发布会级* 呈现"
+        }
+      ]
+    },
+    {
+      "key": "compare_board",
+      "layout": "split_wipe",
+      "before": "board_before.svg",
+      "after": "board_after.svg",
+      "before_label": "BEFORE · 14 DRC",
+      "after_label": "AFTER · 0 DRC",
+      "transition": {
+        "type": "crossfade",
+        "duration_sec": 0.35
+      },
+      "clauses": [
+        {
+          "tts": "一滑到底，红区拥堵瞬间解堵变绿。",
+          "sub": "一滑到底 · 红区拥堵瞬间 *解堵变绿*"
+        }
+      ]
+    },
+    {
+      "key": "macro_inspect",
+      "layout": "cinema_pan",
+      "figure": "board_after.svg",
+      "badge": "MACRO SPOTLIGHT",
+      "hud": [
+        { "label": "DIFF", "value": "50Ω", "tone": "ok" },
+        { "label": "DRC", "value": "0", "tone": "ok" }
+      ],
+      "transition": {
+        "type": "wipe",
+        "direction": "left",
+        "duration_sec": 0.35
+      },
+      "clauses": [
+        {
+          "tts": "满屏推镜直击电源与差分主干。",
+          "sub": "满屏推镜 · 直击 *电源与差分主干*",
+          "focus": [0.22, 0.22, 0.56, 0.56],
+          "mark": [0.42, 0.45, 0.22, 0.14],
+          "label": "50Ω 差分通道",
+          "detail": "无阻挡满屏聚光高亮"
+        }
+      ]
+    },
+    {
+      "key": "summary_kpi",
+      "layout": "hero_kpi",
+      "theme": "apple_white",
+      "eyebrow": "READY TO SHIP",
+      "kpi_from": 0,
+      "kpi_to": 60,
+      "kpi_suffix": " FPS",
+      "headline": "帧精确音画同步 · 零依赖开箱即用",
+      "subhead": "原生视频合成 + 可选 Blender 棚拍桥",
+      "transition": {
+        "type": "zoom_through",
+        "duration_sec": 0.35
+      },
+      "metrics": [
+        { "value": "1080p", "label": "全屏母版画质" },
+        { "value": "0.0s", "label": "音画帧级偏差" },
+        { "value": "4", "label": "电影级转场" }
+      ],
+      "clauses": [
+        {
+          "tts": "改一句台词，整片节奏自动重算。",
+          "sub": "改一句台词 · 整片节奏 *自动重算*"
+        }
+      ]
+    }
+  ]
+}

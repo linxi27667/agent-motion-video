@@ -12,7 +12,7 @@ from .audit import (
     generate_contact_sheet,
     render_styleframes,
 )
-from .authoring import SUPPORTED_LOOKS, scaffold_studio
+from .authoring import SUPPORTED_LAUNCH_LAYOUTS, SUPPORTED_LOOKS, SUPPORTED_PROFILES, scaffold_studio
 from .beat_bgm import (
     DEFAULT_BAR_BEATS,
     DEFAULT_BEAT_OFFSET_SEC,
@@ -24,6 +24,14 @@ from .beat_bgm import (
     snap_duration_to_beat,
     snap_scene_timeline,
     synthesize_vibe_bgm_wav,
+)
+from .blender_3d import (
+    SUPPORTED_3D_FORMATS,
+    SUPPORTED_CAMERA_PRESETS,
+    SUPPORTED_MATERIAL_PRESETS,
+    detect_blender,
+    generate_studio_bpy_script,
+    render_3d_studio,
 )
 from .director import (
     NARRATIVE_ARCHETYPES,
@@ -70,6 +78,15 @@ from .tts_provider import (
     synthesize_voicebox_audio,
     synthesize_with_provider,
 )
+from .video_track import (
+    SUPPORTED_TRANSITIONS,
+    SUPPORTED_VIDEO_FITS,
+    TransitionSpec,
+    VideoTrackSpec,
+    parse_transition_spec,
+    parse_video_spec,
+    prepare_video_base_chunk,
+)
 
 __all__ = [
     "__version__",
@@ -87,13 +104,22 @@ __all__ = [
     "PALETTE_SCENE_CATALOG",
     "PROMO_ENERGY_ARC",
     "SHOT_RECIPES",
+    "SUPPORTED_3D_FORMATS",
     "SUPPORTED_ASPECTS",
+    "SUPPORTED_CAMERA_PRESETS",
+    "SUPPORTED_LAUNCH_LAYOUTS",
     "SUPPORTED_LOOKS",
+    "SUPPORTED_MATERIAL_PRESETS",
     "SUPPORTED_PALETTES",
+    "SUPPORTED_PROFILES",
     "SUPPORTED_THEMES",
+    "SUPPORTED_TRANSITIONS",
     "SUPPORTED_TTS_FALLBACKS",
     "SUPPORTED_TTS_MODES",
+    "SUPPORTED_VIDEO_FITS",
+    "TransitionSpec",
     "VIRAL_SHORT_RATE",
+    "VideoTrackSpec",
     "align_audio_to_video",
     "analyze_video",
     "apply_grade",
@@ -108,19 +134,25 @@ __all__ = [
     "build_promo_arc_plan",
     "composite_overlays",
     "concat_clips",
+    "detect_blender",
     "estimate_speaking_duration",
     "format_paced_tts_text",
     "generate_contact_sheet",
+    "generate_studio_bpy_script",
     "get_default_bgm_path",
     "get_recipe",
     "group_subtitles",
     "list_recipes",
     "list_voicebox_voices",
     "mix_narration_and_bgm",
+    "parse_transition_spec",
+    "parse_video_spec",
     "polish_voice_master_wav",
+    "prepare_video_base_chunk",
     "probe_clip_info",
     "probe_voicebox",
     "recommend_scene_direction",
+    "render_3d_studio",
     "render_edl",
     "render_styleframes",
     "resolve_auto_palette",

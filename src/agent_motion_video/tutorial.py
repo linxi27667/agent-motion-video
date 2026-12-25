@@ -197,6 +197,22 @@ def prepare_tutorial(
                 fps,
                 bgm.get("start_sec", 0) if start_sec is None else start_sec,
             )
+    if any(sc.get("video") for sc in manifest.get("scenes") or []):
+        from .video_track import overlay_scene_video_audio_on_wav
+
+        mix_base = scratch / "mix.wav" if music else voice
+        mix_tmp = scratch / "mix_with_video.wav"
+        if overlay_scene_video_audio_on_wav(
+            mix_base,
+            mix_tmp,
+            manifest,
+            plans,
+            project,
+            fps=fps,
+            sample_rate=RATE,
+            ffmpeg_exe=imageio_ffmpeg.get_ffmpeg_exe(),
+        ):
+            mix_tmp.replace(scratch / "mix.wav")
     (scratch / "captions.srt").write_text(subtitles(plans, fps), "utf-8-sig")
     timeline = dict(fps=fps, frames=frames, stages=plans)
     (scratch / "timeline.json").write_text(json.dumps(timeline, ensure_ascii=False, indent=2), "utf-8")

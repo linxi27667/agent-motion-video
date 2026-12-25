@@ -13,6 +13,7 @@ from playwright.sync_api import Page
 
 _AMV_CRAFT_JS = Path(__file__).with_name("assets") / "amv_craft.js"
 _AMV_RECIPES_JS = Path(__file__).with_name("assets") / "amv_recipes.js"
+_AMV_LAUNCH_JS = Path(__file__).with_name("assets") / "launch.js"
 
 
 def build_browser_launch_args(*, force_software_gl: bool = False) -> list[str]:
@@ -69,21 +70,43 @@ def load_stage(page: Page, studio_html: Path, manifest: dict, project_dir: Path)
             }""",
             [name, mime, data],
         )
-    if manifest.get("sync_mode") == "paragraph":
-        # Local file:// images taint the post-FX canvas. Inline only explicitly declared project assets.
-        current = manifest.get("_render_scene")
-        figures = {
-            sc["figure"]
-            for sc in manifest["scenes"]
-            if sc.get("figure") and (not current or sc["key"] == current)
-        }
-        for name in sorted(figures):
-            path = (project_dir / name).resolve()
-            mime = mimetypes.guess_type(path.name)[0]
-            if not path.is_relative_to(project_dir.resolve()) or not mime or not mime.startswith("image/"):
-                raise ValueError(f"Figure must be an image inside the project: {name}")
-            uri = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
-            page.evaluate("([k,v]) => { (window.amvFigures ??= new Map()).set(k,v); }", [name, uri])
+    scenes = manifest.get("scenes") or []
+    current = manifest.get("_render_scene")
+    # Local file:// images taint the post-FX canvas. Inline only explicitly declared project images.
+    figures: set[str] = set()
+    for sc in scenes:
+        if current and sc.get("key") != current:
+            continue
+        for field in ("figure", "before", "after"):
+            if ref := sc.get(field):
+                if isinstance(ref, str) and ref.strip():
+                    figures.add(ref.strip())
+    for name in sorted(figures):
+        path = (project_dir / name).resolve()
+        mime = mimetypes.guess_type(path.name)[0]
+        if not path.is_relative_to(project_dir.resolve()) or not mime or not mime.startswith("image/"):
+            raise ValueError(f"Figure must be an image inside the project: {name}")
+        uri = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+        page.evaluate("([k,v]) => { (window.amvFigures ??= new Map()).set(k,v); }", [name, uri])
+
+    # For styleframes & headless audit (not alpha video-overlay capture), preload sampled video frames.
+    if not manifest.get("_video_composite_scene"):
+        from .video_track import extract_video_preview_frames, parse_video_spec
+
+        for sc in scenes:
+            if current and sc.get("key") != current:
+                continue
+            if raw_video := sc.get("video"):
+                sk = sc["key"]
+                uris = extract_video_preview_frames(
+                    project_dir, parse_video_spec(raw_video, sk), count=3
+                )
+                if uris:
+                    page.evaluate(
+                        "([k,arr]) => { (window.amvVideoFrames ??= new Map()).set(k, arr); }",
+                        [sk, uris],
+                    )
+
     if _AMV_CRAFT_JS.is_file():
         has_craft = page.evaluate("() => Boolean(window.AMVCraft)")
         if not has_craft:
@@ -92,6 +115,13 @@ def load_stage(page: Page, studio_html: Path, manifest: dict, project_dir: Path)
         has_recipes = page.evaluate("() => Boolean(window.AMVRecipes)")
         if not has_recipes:
             page.evaluate(_AMV_RECIPES_JS.read_text(encoding="utf-8"))
+    needs_launch = (manifest.get("profile") == "launch") or any(
+        sc.get("video") or sc.get("layout") for sc in scenes
+    )
+    if needs_launch and _AMV_LAUNCH_JS.is_file():
+        has_launch = page.evaluate("() => Boolean(window.AMVLaunch)")
+        if not has_launch:
+            page.evaluate(_AMV_LAUNCH_JS.read_text(encoding="utf-8"))
     if manifest:
         page.evaluate(
             "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",

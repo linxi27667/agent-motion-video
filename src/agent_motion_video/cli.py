@@ -286,8 +286,8 @@ def build_parser() -> argparse.ArgumentParser:
     gallery.add_argument("--example", choices=["ocean"])
     gallery.add_argument("--out", required=True, type=Path)
     sub.add_parser("modes", help="List film modes.")
-    p_author.add_argument("--profile", choices=["classic", "tutorial"], default="classic",
-                          help="Tutorial: one take per scene, word-timed captions, music automation and cue accents.")
+    p_author.add_argument("--profile", choices=["classic", "tutorial", "launch"], default="classic",
+                          help="Studio profile: 'launch' (full-bleed keynote + real video + transitions), 'tutorial' (word-timed diagram lessons), or 'classic'.")
     p_audio = sub.add_parser("soundtrack", help="Preview a tutorial mix, dry voice, SRT and frame timeline.")
     p_audio.add_argument("--manifest", required=True, type=Path)
     p_audio.add_argument("--out-dir", required=True, type=Path)
@@ -428,6 +428,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts_voices = tts_sub.add_parser("voices", help="List voices exposed by a local Voicebox server.")
     p_tts_voices.add_argument("--url", default=None)
 
+    # 15. render-3d (optional Blender studio render bridge with WebGL2 fallback)
+    p_3d = sub.add_parser(
+        "render-3d",
+        help="Render a 3D model (.glb/.obj/.stl/.step) into a cinema studio MP4 via optional Blender (or --fallback-webgl).",
+    )
+    p_3d.add_argument("--model", required=True, type=Path, help="Input 3D model path.")
+    p_3d.add_argument("--out", required=True, type=Path, help="Output MP4 path.")
+    p_3d.add_argument("--camera", choices=["turntable", "macro_sweep", "top_tilt"], default="turntable")
+    p_3d.add_argument("--duration", default=5.0, type=float)
+    p_3d.add_argument("--fps", default=30, type=int)
+    p_3d.add_argument("--width", default=1920, type=int)
+    p_3d.add_argument("--height", default=1080, type=int)
+    p_3d.add_argument("--material", choices=["pcb_dark_gold", "brushed_metal", "matte_product", "preserve"], default="pcb_dark_gold")
+    p_3d.add_argument("--engine", choices=["cycles", "eevee"], default="cycles")
+    p_3d.add_argument("--samples", default=48, type=int)
+    p_3d.add_argument("--dof-fstop", default=2.8, type=float)
+    p_3d.add_argument("--script-out", default=None, type=Path)
+    p_3d.add_argument("--blender-exe", default=None)
+    p_3d.add_argument("--dry-run", action="store_true")
+    p_3d.add_argument("--fallback-webgl", action="store_true")
+
     return parser
 
 
@@ -454,7 +475,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "author":
         try:
-            aspect = args.aspect or ("16:9" if args.mode or args.blank or args.example else "9:16")
+            aspect = args.aspect or (
+                "16:9" if args.mode or args.blank or args.example or args.profile == "launch" else "9:16"
+            )
             result = scaffold_studio(args.dir, args.title, aspect, look=args.look, profile=args.profile, mode=args.mode,
                                      blank=args.blank, example=args.example)
         except ValueError as exc:
@@ -771,6 +794,32 @@ def main(argv: list[str] | None = None) -> int:
             result = {"voices": list_voicebox_voices(args.url)}
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "render-3d":
+        from .blender_3d import render_3d_studio
+
+        try:
+            result = render_3d_studio(
+                args.model,
+                args.out,
+                camera=args.camera,
+                duration_sec=args.duration,
+                fps=args.fps,
+                width=args.width,
+                height=args.height,
+                material=args.material,
+                engine=args.engine,
+                samples=args.samples,
+                dof_fstop=args.dof_fstop,
+                script_out=args.script_out,
+                blender_exe=args.blender_exe,
+                dry_run=args.dry_run,
+                fallback_webgl=args.fallback_webgl,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 2 if result.get("status") == "blender_missing" else 0
 
     return 1
 

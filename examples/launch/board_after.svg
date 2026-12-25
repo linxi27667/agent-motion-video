@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <rect width="1920" height="1080" fill="#061414"/>
+  <defs>
+    <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#103030" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="pcb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A2422"/>
+      <stop offset="100%" stop-color="#081A1C"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#grid)"/>
+  <!-- Clean 4-layer matte-dark ENIG PCB illustration -->
+  <rect x="260" y="180" width="1400" height="720" rx="28" fill="url(#pcb)" stroke="#2FD4A3" stroke-width="4"/>
+  <!-- Gold mounting holes -->
+  <circle cx="310" cy="230" r="18" fill="#061414" stroke="#E6BE6A" stroke-width="8"/>
+  <circle cx="1610" cy="230" r="18" fill="#061414" stroke="#E6BE6A" stroke-width="8"/>
+  <circle cx="310" cy="850" r="18" fill="#061414" stroke="#E6BE6A" stroke-width="8"/>
+  <circle cx="1610" cy="850" r="18" fill="#061414" stroke="#E6BE6A" stroke-width="8"/>
+  <!-- Clean orthogonal differential traces -->
+  <g stroke="#34D399" stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M 580 370 L 760 370 L 820 430 L 1280 430 L 1340 370"/>
+    <path d="M 580 390 L 750 390 L 810 450 L 1290 450 L 1340 390"/>
+    <path d="M 580 490 L 1340 490"/>
+    <path d="M 580 510 L 1340 510"/>
+    <path d="M 580 590 L 780 590 L 840 650 L 1280 650 L 1340 590"/>
+  </g>
+  <!-- High-current power rails (gold) -->
+  <g stroke="#E6BE6A" stroke-width="9" fill="none" stroke-linejoin="round">
+    <path d="M 920 370 L 920 710 L 1340 710"/>
+    <path d="M 920 370 L 920 310 L 580 310"/>
+  </g>
+  <!-- Clean via stitching -->
+  <g fill="#E6BE6A">
+    <circle cx="720" cy="340" r="6"/><circle cx="760" cy="340" r="6"/><circle cx="800" cy="340" r="6"/>
+    <circle cx="1060" cy="560" r="6"/><circle cx="1100" cy="560" r="6"/><circle cx="1140" cy="560" r="6"/>
+    <circle cx="1180" cy="560" r="6"/><circle cx="1220" cy="560" r="6"/>
+  </g>
+  <!-- Chips -->
+  <rect x="420" y="300" width="160" height="320" rx="12" fill="#101B24" stroke="#E6BE6A" stroke-width="3"/>
+  <rect x="1340" y="300" width="160" height="440" rx="12" fill="#101B24" stroke="#E6BE6A" stroke-width="3"/>
+  <rect x="830" y="250" width="180" height="120" rx="10" fill="#101B24" stroke="#34D399" stroke-width="3"/>
+  <text x="500" y="470" fill="#F4F7FB" font-family="Consolas, monospace" font-size="28" text-anchor="middle" font-weight="bold">MCU</text>
+  <text x="1420" y="530" fill="#F4F7FB" font-family="Consolas, monospace" font-size="28" text-anchor="middle" font-weight="bold">I/O</text>
+  <text x="920" y="320" fill="#34D399" font-family="Consolas, monospace" font-size="24" text-anchor="middle" font-weight="bold">PWR</text>
+  <rect x="830" y="520" width="360" height="72" rx="10" fill="#0B2E26" stroke="#34D399" stroke-width="2"/>
+  <text x="1010" y="566" fill="#7BF0C4" font-family="Consolas, monospace" font-size="26" text-anchor="middle" font-weight="bold">0 DRC · 50Ω DIFF OK</text>
+</svg>

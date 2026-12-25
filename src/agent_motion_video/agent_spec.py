@@ -192,6 +192,9 @@ def build_agent_authoring_spec(
             "uv run amv contact-sheet --video film.mp4 --out qa_3x3.jpg --cols 3 --rows 3",
         ],
         "fusion_capabilities": {
+            "native_video_track": "scene.video supports local .mp4/.webm/.mov with trim:[start,end], speed (0.25..8.0), fit:cover|contain, crop:[x,y,w,h], loop, audio_gain (default 0.0 muted).",
+            "launch_mode": "amv author --profile launch creates a 100% full-bleed keynote studio with 4 optional operators (full_bleed, split_wipe, cinema_pan, hero_kpi) and scene.transition (cut|crossfade|zoom_through|wipe).",
+            "blender_3d_bridge": "amv render-3d --model board.glb --out orbit.mp4 [--camera turntable|macro_sweep|top_tilt --material pcb_dark_gold --dry-run --fallback-webgl].",
             "footage_editing": "amv footage {probe|trim|concat|align-audio|compose|render-edl|grade} (video-use MIT primitives: speed ramp, 30ms fades, signalstats auto-grade, hybrid motion overlays, subtitles-last, -14 LUFS loudnorm).",
             "reference_reverse": "amv reverse --video ref.mp4 --out manifest.json [--breakdown-out breakdown.json --write-shots] (rea-video Apache-2.0 heuristics, zero OpenCV).",
             "shot_recipes": "window.AMVRecipes (16 zero-dependency Canvas 2D recipes adapted from video-shotcraft Apache-2.0). Query via `amv recipes list|show|arc`.",

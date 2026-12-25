@@ -188,6 +188,28 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
 
 ---
 
+## 满屏发布会导演模式 · 原生视频轨 · Blender 3D 棚拍桥（v1.4）
+
+摆脱固定“左文右框”限制，直接把 60fps 实机录屏、Blender 3D 镜头、高清 SVG 推镜与 Before/After 滑动对比做成 100% 满屏电影大片：
+
+```powershell
+# 1) 创建无约束满屏发布会工程（默认 16:9，支持 9:16）
+uv run amv author --profile launch --dir ./launch_film --title "My Product Launch"
+
+# 2) （可选）自动 3D 棚拍渲染出 1080p MP4（无 Blender 可加 --dry-run 或 --fallback-webgl）
+uv run amv render-3d --model board.glb --out ./launch_film/orbit.mp4 --camera turntable --material pcb_dark_gold --duration 5 --fps 30
+
+# 3) 秒出定妆帧、检查布局动效、渲染成片与验流
+uv run amv styleframes --manifest examples/launch/manifest.json --out ./launch_style.jpg --samples-per-scene 2
+uv run amv audit --manifest examples/launch/manifest.json --check-layout --check-motion
+uv run amv render --manifest examples/launch/manifest.json --out ./launch.mp4 --tts-mode silent --capture png
+```
+
+- **原生 `scene.video` 真实视频轨**：支持本地 `.mp4/.webm/.mov`，配置 `trim: [start, end]`、`speed`（`0.25x–8.0x`）、`fit: "cover"|"contain"`、`crop: [x,y,w,h]`、`loop` 与 `audio_gain`（默认静音；大于 `0` 时混入成片且不污染纯人声母版）。底层由 FFmpeg 合成视频，顶层由 Chromium 透明 PNG 无损叠加矢量标注与电影字幕。
+- **4 种全屏算子（`window.AMVLaunch`）**：`full_bleed`（满屏视频/图 + 悬浮 `callout` 红圈引线与 HUD 角标）、`split_wipe`（Before / After 满屏滑动对比）、`cinema_pan`（全屏图纸推镜 + 聚光灯压暗）、`hero_kpi`（`obsidian_gold` / `apple_white` / `cobalt_tech` 发布会大字数据卡）。
+- **平滑跨幕转场（`scene.transition`）**：支持 `cut`、`crossfade`、`zoom_through`、`wipe`（`left|right|up|down`），自动补齐尾帧重叠，总时长与音轨保持零误差锁帧。
+- **内置可跑示例**：[examples/launch/](examples/launch/)。
+
 ## 融合工作流：实拍剪辑 · 逆向拆解 · 镜头配方 · 本地配音
 
 1. **实拍素材 + 代码动效混排（源自 `video-use`，MIT）**

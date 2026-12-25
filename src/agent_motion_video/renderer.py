@@ -153,9 +153,11 @@ def detect_environment() -> dict:
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     browser_exe = detect_browser_executable()
     fonts = detect_cjk_fonts()
+    from .blender_3d import detect_blender
     from .tts_provider import probe_voicebox
 
     vb = probe_voicebox(timeout_sec=0.35, include_voices=False)
+    bl = detect_blender()
     return {
         "python_version": sys.version.split()[0],
         "platform": platform.system(),
@@ -166,6 +168,8 @@ def detect_environment() -> dict:
         "supported_looks": list(SUPPORTED_LOOKS),
         "voicebox_available": vb.available,
         "voicebox_url": vb.url,
+        "blender_available": bl.available,
+        "blender_version": bl.version,
     }
 
 
@@ -244,64 +248,242 @@ def _render_stage_chunk_worker(task: dict) -> str:
 
     film_id = manifest.get("film_id")
     sk = plan["scene_key"]
-    if manifest.get("sync_mode") == "paragraph":
-        # A chunk will never display another scene. Avoid decoding the entire film's image library per worker.
+    scene_cfg = next((sc for sc in manifest.get("scenes") or [] if sc.get("key") == sk), {})
+    video_raw = scene_cfg.get("video")
+    has_video = bool(video_raw)
+    if manifest.get("sync_mode") == "paragraph" or has_video:
+        # A chunk will never display another scene. Avoid decoding the entire film's asset library per worker.
         manifest = {**manifest, "_render_scene": sk}
+    if has_video:
+        manifest = {**manifest, "_video_composite_scene": sk}
+        capture = "png"
+
     n_frames = plan["n_frames"]
+    tail_overlap = int(plan.get("tail_overlap_frames", 0))
+    render_frames = n_frames + tail_overlap
     stage_sec = float(plan.get("stage_sec", n_frames / max(1, fps)))
     start_f = plan["start_frame"]
     cues = plan["cues"]
 
-    with sync_playwright() as pw_ctx:
-        launch_kwargs: dict = {"headless": True, "args": launch_args}
-        if browser_exe:
-            launch_kwargs["executable_path"] = browser_exe
-        browser = pw_ctx.chromium.launch(**launch_kwargs)
-        page = browser.new_page(
-            viewport={"width": width, "height": height},
-            device_scale_factor=supersample,
-        )
-        page_errors: list[str] = []
-        page.on("pageerror", lambda error: page_errors.append(str(error)))
-        load_stage(page, studio_html, manifest, project_dir)
-        if page_errors:
-            raise RuntimeError(f"Studio setup failed: {page_errors[0]}")
+    vcodec_in = "png" if capture == "png" else "mjpeg"
+    with tempfile.TemporaryDirectory(prefix="amv_vchunk_") as vtmp_dir:
+        if has_video:
+            from .video_track import parse_video_spec, prepare_video_base_chunk
 
-        proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
-        )
-        assert proc.stdin is not None
-        try:
-            for f_idx in range(n_frames):
-                t_sec = f_idx / fps
-                t_local = f_idx / max(1, n_frames - 1)
-                gp = (start_f + f_idx) / max(1, total_frames - 1)
-                sub_html, cue_elapsed, cue_idx, cue_prog = _resolve_cue_at(cues, t_sec, stage_sec)
-                if f_idx >= plan.get("caption_end", n_frames):
-                    sub_html = ""
-                step_frame(page, film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog)
-                if page_errors:
-                    raise RuntimeError(f"Scene {sk}, frame {f_idx}: {page_errors[0]}")
-                if capture == "png":
-                    frame_bytes = page.screenshot(type="png")
-                else:
-                    frame_bytes = page.screenshot(type="jpeg", quality=jpeg_quality)
-                proc.stdin.write(frame_bytes)
-        except BaseException:
-            proc.kill()
-            proc.wait()
-            raise
-        finally:
-            proc.stdin.close()
+            base_mp4 = Path(vtmp_dir) / "base.mp4"
+            prepare_video_base_chunk(
+                project_dir,
+                parse_video_spec(video_raw, sk),
+                base_mp4,
+                width=width,
+                height=height,
+                fps=fps,
+                n_frames=render_frames,
+                crf=crf,
+                ffmpeg_exe=ffmpeg_exe,
+            )
+            ov_scale = (
+                f"scale={width}:{height}:flags=lanczos+accurate_rnd,"
+                if abs(supersample - 1.0) > 1e-3
+                else ""
+            )
+            cmd = [
+                ffmpeg_exe,
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(base_mp4),
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-filter_complex",
+                f"[1:v]{ov_scale}format=rgba[ov];[0:v][ov]overlay=0:0:shortest=1:format=auto[outv]",
+                "-map",
+                "[outv]",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "fast",
+                "-crf",
+                str(crf),
+                "-pix_fmt",
+                "yuv420p",
+                *(["-movie_timescale", str(DEFAULT_SAMPLE_RATE)] if "cuts" in plan else []),
+                str(chunk_mp4),
+            ]
+        else:
+            cmd = [
+                ffmpeg_exe,
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                vcodec_in,
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+            ]
+            if abs(supersample - 1.0) > 1e-3:
+                cmd.extend(["-vf", f"scale={width}:{height}:flags=lanczos+accurate_rnd"])
+            cmd.extend(
+                [
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "fast",
+                    "-crf",
+                    str(crf),
+                    "-pix_fmt",
+                    "yuv420p",
+                    *(["-movie_timescale", str(DEFAULT_SAMPLE_RATE)] if "cuts" in plan else []),
+                    str(chunk_mp4),
+                ]
+            )
 
-        stderr_bytes = proc.stderr.read() if proc.stderr else b""
-        rc = proc.wait()
-        browser.close()
-        if rc != 0:
-            err_tail = stderr_bytes.decode("utf-8", errors="replace")[-600:]
-            raise RuntimeError(f"Chunk {sk} ffmpeg exited with {rc}: {err_tail}")
+        with sync_playwright() as pw_ctx:
+            launch_kwargs: dict = {"headless": True, "args": launch_args}
+            if browser_exe:
+                launch_kwargs["executable_path"] = browser_exe
+            browser = pw_ctx.chromium.launch(**launch_kwargs)
+            page = browser.new_page(
+                viewport={"width": width, "height": height},
+                device_scale_factor=supersample,
+            )
+            page_errors: list[str] = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
+            load_stage(page, studio_html, manifest, project_dir)
+            if page_errors:
+                raise RuntimeError(f"Studio setup failed: {page_errors[0]}")
+
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            )
+            assert proc.stdin is not None
+            try:
+                for f_idx in range(render_frames):
+                    eff_idx = min(f_idx, n_frames - 1)
+                    t_sec = eff_idx / fps
+                    t_local = eff_idx / max(1, n_frames - 1)
+                    gp = min(1.0, (start_f + eff_idx) / max(1, total_frames - 1))
+                    sub_html, cue_elapsed, cue_idx, cue_prog = _resolve_cue_at(cues, t_sec, stage_sec)
+                    if f_idx >= plan.get("caption_end", n_frames) or f_idx >= n_frames:
+                        sub_html = ""
+                    step_frame(page, film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog)
+                    if page_errors:
+                        raise RuntimeError(f"Scene {sk}, frame {f_idx}: {page_errors[0]}")
+                    if has_video:
+                        frame_bytes = page.screenshot(type="png", omit_background=True)
+                    elif capture == "png":
+                        frame_bytes = page.screenshot(type="png")
+                    else:
+                        frame_bytes = page.screenshot(type="jpeg", quality=jpeg_quality)
+                    proc.stdin.write(frame_bytes)
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
+            finally:
+                proc.stdin.close()
+
+            stderr_bytes = proc.stderr.read() if proc.stderr else b""
+            rc = proc.wait()
+            browser.close()
+            if rc != 0:
+                err_tail = stderr_bytes.decode("utf-8", errors="replace")[-600:]
+                raise RuntimeError(f"Chunk {sk} ffmpeg exited with {rc}: {err_tail}")
 
     return str(chunk_mp4)
+
+
+def _resolve_transition_overlaps(raw_scenes: list[dict], stage_plans: list[dict], fps: int) -> bool:
+    """Attach transition specs and tail overlap frames to adjacent stage plans."""
+    from .video_track import parse_transition_spec
+
+    has_transition = False
+    for i in range(1, len(stage_plans)):
+        raw_tr = raw_scenes[i].get("transition") if i < len(raw_scenes) else None
+        spec = parse_transition_spec(raw_tr, stage_plans[i]["scene_key"])
+        if spec.kind == "cut":
+            continue
+        max_ov = int(0.35 * min(stage_plans[i - 1]["n_frames"], stage_plans[i]["n_frames"]))
+        ov_frames = max(1, min(round(spec.duration_sec * fps), max_ov)) if max_ov >= 1 else 0
+        if ov_frames > 0:
+            stage_plans[i - 1]["tail_overlap_frames"] = ov_frames
+            stage_plans[i]["transition_in_spec"] = spec.to_dict()
+            stage_plans[i]["transition_overlap_frames"] = ov_frames
+            has_transition = True
+    return has_transition
+
+
+def _join_chunks_with_transitions(
+    chunk_paths: list[str],
+    stage_plans: list[dict],
+    out_mp4: Path,
+    *,
+    fps: int,
+    crf: int,
+    sample_rate: int,
+    paragraph: bool,
+    ffmpeg_exe: str,
+) -> Path:
+    """Join scene chunks honoring cut/crossfade/zoom_through/wipe with exact frame-locked length."""
+    from .video_track import parse_transition_spec, xfade_filter_name
+
+    inputs: list[str] = []
+    filter_parts: list[str] = []
+    for idx, cp in enumerate(chunk_paths):
+        inputs.extend(["-i", str(Path(cp).resolve())])
+        filter_parts.append(f"[{idx}:v]fps={fps},settb=AVTB,format=yuv420p[s{idx}]")
+
+    cur = "[s0]"
+    for idx in range(1, len(chunk_paths)):
+        plan = stage_plans[idx]
+        nxt = f"[j{idx}]"
+        ov_frames = int(plan.get("transition_overlap_frames", 0))
+        tr_dict = plan.get("transition_in_spec")
+        if ov_frames > 0 and tr_dict:
+            xf_name = xfade_filter_name(parse_transition_spec(tr_dict, plan["scene_key"]))
+            dur_s = ov_frames / fps
+            offset_s = plan["start_frame"] / fps
+            filter_parts.append(
+                f"{cur}[s{idx}]xfade=transition={xf_name}:duration={dur_s:.6f}:offset={offset_s:.6f},settb=AVTB{nxt}"
+            )
+        else:
+            filter_parts.append(f"{cur}[s{idx}]concat=n=2:v=1:a=0,settb=AVTB{nxt}")
+        cur = nxt
+
+    cmd = [
+        ffmpeg_exe,
+        "-v",
+        "error",
+        "-y",
+        *inputs,
+        "-filter_complex",
+        ";".join(filter_parts),
+        "-map",
+        cur,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        str(crf),
+        "-pix_fmt",
+        "yuv420p",
+        *(["-movie_timescale", str(sample_rate)] if paragraph else []),
+        str(out_mp4),
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return out_mp4
 
 
 def _apply_playback_speed(
@@ -668,6 +850,7 @@ def render_project(
             total_dur = sum(p["stage_sec"] for p in stage_plans)
 
         # Step 2: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
+        has_transitions = _resolve_transition_overlaps(raw_scenes, stage_plans, fps)
         browser_exe = detect_browser_executable()
         total_frames = sum(p["n_frames"] for p in stage_plans)
         if paragraph:
@@ -703,11 +886,26 @@ def render_project(
         else:
             chunk_paths = [_render_stage_chunk_worker(t) for t in worker_tasks]
 
-        concat_txt = chunk_dir / "chunks.concat.txt"
-        concat_txt.write_text(
-            "\n".join(f"file '{Path(cp).name}'" for cp in chunk_paths),
-            encoding="utf-8",
-        )
+        if has_transitions:
+            joined_mp4 = chunk_dir / "joined_transitions.mp4"
+            _join_chunks_with_transitions(
+                chunk_paths,
+                stage_plans,
+                joined_mp4,
+                fps=fps,
+                crf=crf,
+                sample_rate=sample_rate,
+                paragraph=paragraph,
+                ffmpeg_exe=ffmpeg_exe,
+            )
+            video_input_args = ["-i", str(joined_mp4)]
+        else:
+            concat_txt = chunk_dir / "chunks.concat.txt"
+            concat_txt.write_text(
+                "\n".join(f"file '{Path(cp).name}'" for cp in chunk_paths),
+                encoding="utf-8",
+            )
+            video_input_args = ["-f", "concat", "-safe", "0", "-i", str(concat_txt)]
 
         # Paragraph audio was paced before drawing. Mux its PCM directly, once per requested output.
         def mux(wav_path: Path, target: Path) -> None:
@@ -715,12 +913,7 @@ def render_project(
                 [
                     ffmpeg_exe,
                     "-y",
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    str(concat_txt),
+                    *video_input_args,
                     "-i",
                     str(wav_path),
                     "-map",
@@ -750,7 +943,9 @@ def render_project(
             if voice_only_out is not None:
                 Path(voice_only_out).parent.mkdir(parents=True, exist_ok=True)
                 mux(voice_master_wav, Path(voice_only_out))
-            mux(scratch / "mix.wav" if bgm_enabled else voice_master_wav, out_mp4)
+            mix_wav = scratch / "mix.wav"
+            final_audio_wav = mix_wav if (bgm_enabled and mix_wav.is_file()) else (mix_wav if mix_wav.is_file() else voice_master_wav)
+            mux(final_audio_wav, out_mp4)
             srt = out_mp4.with_suffix(".srt")
             if srt.resolve() != (scratch / "captions.srt").resolve():
                 shutil.copyfile(scratch / "captions.srt", srt)
@@ -777,6 +972,39 @@ def render_project(
                 vo_target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(paced_vo_mp4, vo_target)
 
+            # Mix optional scene video audio beds onto the full mix stem (never onto dry voice_only_out).
+            full_stem_mp4 = paced_vo_mp4
+            if any(sc.get("video") for sc in raw_scenes):
+                from .video_track import overlay_scene_video_audio_on_wav
+
+                vmix_wav = scratch / "voice_plus_video.wav"
+                if overlay_scene_video_audio_on_wav(
+                    voice_master_wav,
+                    vmix_wav,
+                    manifest,
+                    stage_plans,
+                    project_dir,
+                    fps=fps,
+                    sample_rate=sample_rate,
+                    ffmpeg_exe=ffmpeg_exe,
+                ):
+                    raw_full_mp4 = scratch / "raw_full_mux.mp4"
+                    mux(vmix_wav, raw_full_mp4)
+                    if abs(effective_speed - 1.0) > 1e-3:
+                        paced_full_mp4 = scratch / "paced_full_mux.mp4"
+                        _apply_playback_speed(
+                            in_mp4=raw_full_mp4,
+                            out_mp4=paced_full_mp4,
+                            speed=effective_speed,
+                            fps=fps,
+                            crf=crf,
+                            sample_rate=sample_rate,
+                            ffmpeg_exe=ffmpeg_exe,
+                        )
+                        full_stem_mp4 = paced_full_mp4
+                    else:
+                        full_stem_mp4 = raw_full_mp4
+
             final_dur = round(total_dur / effective_speed, 2)
 
             # Add the original-tempo music after playback retiming.
@@ -795,7 +1023,7 @@ def render_project(
                 else:
                     bgm_source = get_default_bgm_path()
                 mix_narration_and_bgm(
-                    source_media=paced_vo_mp4,
+                    source_media=full_stem_mp4,
                     bgm_media=bgm_source,
                     out_media=out_mp4,
                     bgm_start_sec=effective_bgm_start,
@@ -807,7 +1035,7 @@ def render_project(
                 )
             else:
                 bgm_source = None
-                shutil.copy2(paced_vo_mp4, out_mp4)
+                shutil.copy2(full_stem_mp4, out_mp4)
         recordings = sum(bool(sc.get("recording")) for sc in raw_scenes) if paragraph else 0
         uses_speech_service = tts_mode == "edge" and recordings < len(raw_scenes)
         return {

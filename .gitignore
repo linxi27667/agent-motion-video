@@ -21,3 +21,7 @@ htmlcov/
 *.mp3
 !src/agent_motion_video/assets/*.mp3
 .amv_cache/
+
+!src/agent_motion_video/assets/modes/*.wav
+!src/agent_motion_video/assets/modes/explainer.mp3
+!examples/sector-07/sector.wav

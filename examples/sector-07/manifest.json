@@ -1,0 +1,64 @@
+{
+  "format": "amv-studio-1",
+  "title": "SECTOR 07 · 断电",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "sync_mode": "fixed",
+  "render": {
+    "speed": 1,
+    "capture": "png",
+    "workers": 1,
+    "crf": 16,
+    "scene_scale": 1.35,
+    "shutter_samples": 3
+  },
+  "bgm": {
+    "enabled": false
+  },
+  "hybrid": {},
+  "scenes": [
+    {
+      "key": "run",
+      "label": "维修暗廊",
+      "duration_sec": 13,
+      "events": [
+        {
+          "name": "侧视",
+          "frame": 71
+        },
+        {
+          "name": "闪断",
+          "frame": 217
+        },
+        {
+          "name": "停电",
+          "frame": 251
+        },
+        {
+          "name": "显形",
+          "frame": 274
+        },
+        {
+          "name": "突袭",
+          "frame": 354
+        }
+      ],
+      "camera": {
+        "yaw": 0,
+        "pitch": 0
+      },
+      "cinema": {
+        "wetness": 1,
+        "haze": 1,
+        "flashlight": 1,
+        "handheld": 1
+      }
+    }
+  ],
+  "mode": "cinematic",
+  "audio": {
+    "voice_track": "sector.wav",
+    "trim_to_timeline": true
+  }
+}

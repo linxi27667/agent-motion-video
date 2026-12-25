@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>AMV Studio</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #111; }
+  #hero-canvas { display: block; width: 100%; height: 100%; }
+  #subtitle {
+    position: absolute; inset: auto 8% 8%; margin: 0;
+    color: white; text-align: center; overflow-wrap: anywhere;
+    font: 600 max(18px, 4.2vmin)/1.38 "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-text-stroke: 0.22em #171717;
+    paint-order: stroke fill;
+  }
+  @media (orientation: portrait) { #subtitle { inset: auto 15% 13% 7%; } }
+</style>
+<canvas id="hero-canvas"></canvas>
+<p id="subtitle"></p>
+<script src="shots.js"></script>
+<script>
+  const canvas = document.getElementById("hero-canvas");
+  const subtitle = document.getElementById("subtitle");
+  const context = canvas.getContext("2d");
+  let sceneByKey;
+
+  window.initStudioManifest = manifest => {
+    canvas.width = manifest.width;
+    canvas.height = manifest.height;
+    document.title = manifest.title;
+    sceneByKey = new Map(manifest.scenes.map(scene => [scene.key, scene]));
+  };
+
+  window.renderSceneFrame = (key, t, sub, progress, cueElapsed, cueIndex, cueProgress) => {
+    const scene = sceneByKey.get(key);
+    const shots = window.shots;
+    if (!scene || !shots || !Object.hasOwn(shots, key) || typeof shots[key] !== "function") {
+      throw new Error("Missing shot for scene: " + key);
+    }
+    const { width, height } = canvas;
+    context.reset();
+    shots[key]({ ctx: context, width, height, scene, t, progress, cueElapsed, cueIndex, cueProgress });
+    subtitle.textContent = sub;
+  };
+
+  window.studioSubtitleOverflow = () => {
+    const style = getComputedStyle(subtitle);
+    return subtitle.clientHeight > 2 * parseFloat(style.lineHeight) + 1;
+  };
+</script>

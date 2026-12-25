@@ -1,46 +1,76 @@
 <svg width="1200" height="680" viewBox="0 0 1200 680" xmlns="http://www.w3.org/2000/svg">
-  <title>Two USB data paths. Functional illustration, not a wiring diagram.</title>
+  <title>Two USB-C data paths: direct MCU USB and CH343P UART download bridge.</title>
   <defs>
-    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
-      <path d="M30 0H0V30" stroke="#254456" fill="none" opacity=".45"/>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#1e384b" fill="none" opacity=".5"/>
     </pattern>
-    <linearGradient id="steel" x2="0" y2="1">
-      <stop stop-color="#eef3f9"/><stop offset=".28" stop-color="#afbcca"/>
-      <stop offset=".61" stop-color="#566577"/><stop offset="1" stop-color="#bac9d9"/>
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#071019"/>
+      <stop offset="100%" stop-color="#0f2233"/>
     </linearGradient>
-    <pattern id="pins" width="10" height="20" patternUnits="userSpaceOnUse">
-      <rect width="10" height="11" fill="#f5cb80"/>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#edf3f8"/><stop offset=".32" stop-color="#a8b8c7"/>
+      <stop offset=".66" stop-color="#4f6073"/><stop offset="1" stop-color="#b4c5d6"/>
+    </linearGradient>
+    <pattern id="pins" width="12" height="18" patternUnits="userSpaceOnUse">
+      <rect width="12" height="9" fill="#f5cb75"/>
     </pattern>
     <g id="port">
-      <rect x="-89" y="-40" width="178" height="80" rx="40" fill="url(#steel)"/>
-      <rect x="-79" y="-31" width="158" height="62" rx="31" fill="#060c18" stroke="#516278" stroke-width="3"/>
-      <path d="M-57 0H57" stroke="#34506e" stroke-width="14" stroke-linecap="round"/>
-      <path d="M-47 0H47" stroke="#ffe3aa" stroke-width="6" stroke-dasharray="4 4"/>
+      <rect x="-86" y="-38" width="172" height="76" rx="38" fill="url(#steel)"/>
+      <rect x="-76" y="-29" width="152" height="58" rx="29" fill="#060c16" stroke="#54667c" stroke-width="3"/>
+      <path d="M-54 0H54" stroke="#314c6a" stroke-width="13" stroke-linecap="round"/>
+      <path d="M-44 0H44" stroke="#ffe1a4" stroke-width="5" stroke-dasharray="5 4"/>
     </g>
     <g id="processor">
-      <rect x="-130" y="-72" width="260" height="144" rx="6" fill="#0e1c2a" stroke="#87c5ec" stroke-width="2"/>
-      <circle cx="-112" cy="-55" r="5" fill="#98afc1"/>
-      <text fill="#effaff" y="12" font-size="36">ESP32-P4</text>
+      <rect x="-118" y="-66" width="236" height="132" rx="10" fill="#0e1e2e" stroke="#7ec4ee" stroke-width="2.5"/>
+      <circle cx="-98" cy="-48" r="5" fill="#9cc0d6"/>
+      <text fill="#8ec6e8" y="-14" font-size="20">U1  MCU</text>
+      <text fill="#f3f9ff" y="22" font-size="33">ESP32-P4</text>
     </g>
   </defs>
-  <rect width="1200" height="680" fill="#09151f"/>
+  <rect width="1200" height="680" fill="url(#bg)"/>
   <rect width="1200" height="680" fill="url(#grid)"/>
-  <path d="M48 337H1152" stroke="#365062" stroke-width="2" stroke-dasharray="8 8"/>
-  <g fill="none" stroke-width="6">
-    <path d="M254 175H437L480 132H708L751 175H888M254 191H445L488 148H700L743 191H888" stroke="#65e6c1"/>
-    <path d="M254 488H335L375 448H474L514 488H552M254 504H343L383 464H466L506 504H552" stroke="#78bbff"/>
-    <path d="M754 488H888M754 504H888" stroke="#ffda68"/>
+
+  <!-- Horizontal lane divider -->
+  <path d="M40 340H1160" stroke="#2c495e" stroke-width="2" stroke-dasharray="8 8"/>
+
+  <!-- Lane 1: CN1 -> U8 ESD -> U1 ESP32-P4 -->
+  <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M232 164H372M232 180H372" stroke="#5ce5bd"/>
+    <path d="M548 164H690L724 134H856L886 164H916M548 180H698L732 150H848L878 180H916" stroke="#5ce5bd"/>
   </g>
-  <g font-family="Consolas, monospace" text-anchor="middle" font-weight="bold" font-size="28">
-    <use href="#port" x="156" y="183"/><use href="#port" x="156" y="496"/>
-    <use href="#processor" x="1010" y="183"/><use href="#processor" x="1010" y="496"/>
-    <g fill="#65e6c1"><text x="156" y="259">CN1</text><text x="590" y="110">USB</text></g>
-    <g fill="#78bbff"><text x="156" y="572">CN2</text><text x="425" y="424">USB</text></g>
-    <text x="819" y="464" fill="#ffda68">UART</text>
-    <path d="M543 419h32v154h-32zm197 0h32v154h-32z" fill="url(#pins)"/>
-    <rect x="559" y="405" width="197" height="182" rx="5" stroke="#89aac1" stroke-width="2" fill="#162633"/>
-    <circle cx="578" cy="425" r="5" fill="#b9c8cf"/>
-    <text x="657" y="480" fill="#99b3cb" font-size="24">U7</text>
-    <text x="657" y="526" fill="#fff" font-size="39">CH343P</text>
+  <!-- Lane 2: CN2 -> U7 CH343P -> UART -> U1 ESP32-P4 -->
+  <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M232 492H398M232 508H398" stroke="#6eb7ff"/>
+    <path d="M682 492H916M682 508H916" stroke="#ffda68"/>
+  </g>
+
+  <g font-family="Consolas, 'Microsoft YaHei', monospace" text-anchor="middle" font-weight="bold">
+    <!-- Connectors -->
+    <use href="#port" x="146" y="172"/>
+    <use href="#port" x="146" y="500"/>
+
+    <!-- Lane 1: ESD protection block -->
+    <rect x="374" y="122" width="172" height="100" rx="8" fill="#132535" stroke="#5ce5bd" stroke-width="2"/>
+    <text x="460" y="164" fill="#92c9bd" font-size="21">U8  ESD</text>
+    <text x="460" y="196" fill="#eef9f5" font-size="26">USBLC6</text>
+
+    <!-- Lane 2: CH343P bridge chip (generous padding from UART label at x=800) -->
+    <path d="M404 426h26v148h-26zm246 0h26v148h-26z" fill="url(#pins)"/>
+    <rect x="430" y="414" width="220" height="172" rx="8" fill="#142638" stroke="#7fb9e8" stroke-width="2.5"/>
+    <circle cx="450" cy="434" r="5" fill="#bdd0dc"/>
+    <text x="540" y="486" fill="#97b9d4" font-size="23">U7  USB-UART</text>
+    <text x="540" y="534" fill="#ffffff" font-size="38">CH343P</text>
+
+    <!-- Processors -->
+    <use href="#processor" x="1036" y="172"/>
+    <use href="#processor" x="1036" y="500"/>
+
+    <!-- Signal labels (clearly separated from boxes) -->
+    <text x="146" y="248" fill="#5ce5bd" font-size="25">CN1 · 主控口</text>
+    <text x="790" y="112" fill="#5ce5bd" font-size="24">USB D+ / D-</text>
+    <text x="146" y="576" fill="#6eb7ff" font-size="25">CN2 · 下载口</text>
+    <text x="314" y="468" fill="#6eb7ff" font-size="23">USB</text>
+    <text x="802" y="468" fill="#ffda68" font-size="24">UART TX / RX</text>
   </g>
 </svg>

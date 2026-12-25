@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import glob
 import json
+import math
 import os
 import platform
 import shutil
@@ -368,6 +369,128 @@ def _try_convert_step_to_stl(step_path: Path, stl_out: Path) -> bool:
         return False
 
 
+def _parse_mtl_materials(mtl_path: Path) -> dict[str, dict]:
+    """Parse Wavefront `.mtl` diffuse/specular values into AMV3D material entries."""
+    if not mtl_path.is_file():
+        return {}
+    out: dict[str, dict] = {}
+    cur: str | None = None
+    kd_map: dict[str, tuple[float, float, float]] = {}
+    ks_map: dict[str, float] = {}
+    for raw_line in mtl_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        cmd = parts[0]
+        if cmd == "newmtl" and len(parts) >= 2:
+            cur = parts[1]
+        elif cur and cmd == "Kd" and len(parts) >= 4:
+            try:
+                kd_map[cur] = (
+                    max(0.0, min(1.0, float(parts[1]))),
+                    max(0.0, min(1.0, float(parts[2]))),
+                    max(0.0, min(1.0, float(parts[3]))),
+                )
+            except ValueError:
+                pass
+        elif cur and cmd == "Ks" and len(parts) >= 4:
+            try:
+                ks_map[cur] = (float(parts[1]) + float(parts[2]) + float(parts[3])) / 3.0
+            except ValueError:
+                pass
+    for name, (r, g, b) in kd_map.items():
+        ri, gi, bi = int(round(r * 255)), int(round(g * 255)), int(round(b * 255))
+        hex_col = (ri << 16) | (gi << 8) | bi
+        ks = ks_map.get(name, 0.15)
+        lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        # Gold/silver metallic pads & connectors vs matte IC bodies / solder mask
+        is_warm_metal = r > 0.65 and g > 0.45 and b < 0.35
+        is_silver = lum > 0.62 and max(abs(r - g), abs(g - b)) < 0.10
+        if is_warm_metal or (is_silver and ks > 0.28):
+            mat = [0.22, 0.85, 0.0]
+        elif lum < 0.16:
+            mat = [0.46, 0.08, 0.0]
+        else:
+            mat = [0.38, 0.18 if ks > 0.3 else 0.06, 0.0]
+        out[name] = {"color": hex_col, "material": mat}
+    return out
+
+
+def _prepare_webgl_obj_and_mtl(model_path: Path, dst_obj: Path, target_span: float = 2.8) -> dict[str, dict]:
+    """Center, normalize to unit framing, flip Z-up PCBs flat onto XZ (Y-up), and parse sibling MTL."""
+    min_x = min_y = min_z = float("inf")
+    max_x = max_y = max_z = float("-inf")
+    mtl_name: str | None = None
+    with model_path.open("r", encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if line.startswith("v "):
+                parts = line.split()
+                if len(parts) >= 4:
+                    vx, vy, vz = float(parts[1]), float(parts[2]), float(parts[3])
+                    if vx < min_x:
+                        min_x = vx
+                    if vx > max_x:
+                        max_x = vx
+                    if vy < min_y:
+                        min_y = vy
+                    if vy > max_y:
+                        max_y = vy
+                    if vz < min_z:
+                        min_z = vz
+                    if vz > max_z:
+                        max_z = vz
+            elif line.startswith("mtllib ") and mtl_name is None:
+                mtl_name = line[7:].strip()
+
+    if not math.isfinite(min_x):
+        dst_obj.write_bytes(model_path.read_bytes())
+        return {}
+
+    dx, dy, dz = max(1e-6, max_x - min_x), max(1e-6, max_y - min_y), max(1e-6, max_z - min_z)
+    cx, cy, cz = 0.5 * (min_x + max_x), 0.5 * (min_y + max_y), 0.5 * (min_z + max_z)
+    span = max(dx, dy, dz)
+    scale = target_span / span
+    z_up_flat = dz < 0.6 * max(dx, dy)
+
+    with (
+        model_path.open("r", encoding="utf-8", errors="ignore") as fin,
+        dst_obj.open("w", encoding="utf-8") as fout,
+    ):
+        for line in fin:
+            if line.startswith("v "):
+                parts = line.split()
+                if len(parts) >= 4:
+                    vx, vy, vz = float(parts[1]), float(parts[2]), float(parts[3])
+                    if z_up_flat:
+                        nx, ny, nz = (vx - cx) * scale, (vz - min_z) * scale, -(vy - cy) * scale
+                    else:
+                        nx, ny, nz = (vx - cx) * scale, (vy - cy) * scale, (vz - cz) * scale
+                    fout.write(f"v {nx:.5f} {ny:.5f} {nz:.5f}\n")
+                    continue
+            elif line.startswith("vn "):
+                parts = line.split()
+                if len(parts) >= 4:
+                    vx, vy, vz = float(parts[1]), float(parts[2]), float(parts[3])
+                    if z_up_flat:
+                        fout.write(f"vn {vx:.5f} {vz:.5f} {-vy:.5f}\n")
+                    else:
+                        fout.write(line)
+                    continue
+            elif line.startswith("mtllib "):
+                continue
+            fout.write(line)
+
+    candidates: list[Path] = []
+    if mtl_name:
+        candidates.append(model_path.parent / mtl_name)
+    candidates.append(model_path.with_suffix(".mtl"))
+    for mp in candidates:
+        if mp.is_file():
+            return _parse_mtl_materials(mp)
+    return {}
+
+
 def _render_webgl_fallback(
     model_path: Path,
     out_mp4: Path,
@@ -390,9 +513,10 @@ def _render_webgl_fallback(
         proj = Path(tmp_dir) / "studio3d"
         scaffold_studio(proj, model_path.stem, "16:9" if width >= height else "9:16", blank=True)
         studio_assets: dict[str, str] = {}
+        mtl_materials: dict[str, dict] = {}
         if is_obj:
             dst = proj / "model.obj"
-            dst.write_bytes(model_path.read_bytes())
+            mtl_materials = _prepare_webgl_obj_and_mtl(model_path, dst, target_span=2.8)
             studio_assets["model"] = "model.obj"
 
         manifest_path = proj / "manifest.json"
@@ -408,19 +532,21 @@ def _render_webgl_fallback(
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
         cam_expr = (
-            "const ang = t * Math.PI * 2; const eye = [Math.cos(ang)*4.4, 1.85, Math.sin(ang)*4.4];"
+            "const ang = t * Math.PI * 2; const eye = [Math.cos(ang)*3.55, 1.95, Math.sin(ang)*3.55];"
             if camera == "turntable"
-            else "const ang = -0.85 + t * 1.45; const eye = [Math.cos(ang)*3.5, 0.95 + 0.35*Math.sin(t*Math.PI), Math.sin(ang)*3.5];"
+            else "const ang = -0.85 + t * 1.45; const eye = [Math.cos(ang)*2.65, 1.05 + 0.40*Math.sin(t*Math.PI), Math.sin(ang)*2.65];"
             if camera == "macro_sweep"
-            else "const ang = -0.45 + t * 0.7; const pitch = (78 - t*52)*Math.PI/180; const d = 4.6; const eye = [Math.cos(ang)*Math.cos(pitch)*d, Math.sin(pitch)*d, Math.sin(ang)*Math.cos(pitch)*d];"
+            else "const ang = -0.45 + t * 0.7; const pitch = (76 - t*48)*Math.PI/180; const d = 3.85; const eye = [Math.cos(ang)*Math.cos(pitch)*d, Math.sin(pitch)*d, Math.sin(ang)*Math.cos(pitch)*d];"
         )
+        mat_json = json.dumps(mtl_materials)
         shots_js = f"""
+const MATERIALS_MAP = {mat_json};
 let drawScene;
 window.prepareStudio = m => {{
   const mesh = new AMV3D.Mesh();
   const asset = window.amvAssets && window.amvAssets.get("model");
   if (asset) {{
-    mesh.obj(asset.text(), {{ material: [.24, .88, 0], color: 0xe6be6a }});
+    mesh.obj(asset.text(), {{ material: [.42, .10, 0], color: 0x164a38, materials: MATERIALS_MAP }});
   }} else {{
     // Stylized dark-solder-mask + gold ring PCB studio stand-in when Blender is unavailable.
     mesh.ring([0, -0.05, 0], [0, 1, 0], 1.18, 0.14, 0x0e2a24, "rubber");
@@ -434,15 +560,15 @@ window.prepareStudio = m => {{
   const render = AMV3D.stage(surface, {{ hero: mesh }});
   drawScene = (ctx, t) => {{
     {cam_expr}
-    const lens = AMV3D.camera(eye, [0, 0.08, 0], {{ mm: 48 }});
+    const lens = AMV3D.camera(eye, [0, 0.08, 0], {{ mm: 45 }});
     render(lens, {{ hero: {{ rotation: [0, 0, 0] }} }}, {{
-      key: [0.58, 0.72, 0.50],
-      flux: [2.2, 2.05, 1.85],
-      sky: [0.18, 0.28, 0.40],
-      ground: [0.05, 0.06, 0.08],
-      haze: [0.05, 0.07, 0.11],
-      background: [0.03, 0.04, 0.065],
-      exposure: 1.25,
+      key: [0.58, 0.78, 0.50],
+      flux: [2.4, 2.25, 2.05],
+      sky: [0.24, 0.34, 0.46],
+      ground: [0.06, 0.07, 0.09],
+      haze: [0.04, 0.055, 0.085],
+      background: [0.025, 0.035, 0.058],
+      exposure: 1.35,
     }});
     ctx.drawImage(surface, 0, 0);
   }};

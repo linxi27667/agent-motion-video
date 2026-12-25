@@ -199,11 +199,13 @@
         id,
       );
     }
-    // Static Wavefront OBJ positions, optional UV and normals, polygon fans, relative indices.
-    obj(text, { material = "paint", color = 0xcccccc, id = 0, scale = 1, offset = [0, 0, 0] } = {}) {
+    // Static Wavefront OBJ positions, optional UV/normals/MTL material map, polygon fans, relative indices.
+    obj(text, { material = "paint", color = 0xcccccc, materials = null, id = 0, scale = 1, offset = [0, 0, 0] } = {}) {
       const pos = [],
         uv = [],
         norm = [];
+      let curColor = color;
+      let curMat = material;
       const read = (list, key) => {
         if (!key) return null;
         const index = Number(key);
@@ -213,6 +215,14 @@
       };
       for (const line of text.split(/\r?\n/)) {
         const [type, ...parts] = line.split("#")[0].trim().split(/\s+/);
+        if (type === "usemtl" && materials && parts[0]) {
+          const entry = materials[parts[0]];
+          if (entry) {
+            if (entry.color !== undefined) curColor = entry.color;
+            if (entry.material !== undefined) curMat = entry.material;
+          }
+          continue;
+        }
         if (["v", "vt", "vn"].includes(type)) {
           const n = type === "vt" ? 2 : 3,
             coords = parts.slice(0, n).map(Number);
@@ -231,7 +241,7 @@
           const tri = [face[0], face[i - 1], face[i]],
             k = this.vertices.length / 15;
           const n = unit(cross(sub(tri[1][0], tri[0][0]), sub(tri[2][0], tri[0][0])));
-          for (const [p, st, sn] of tri) this.vertex(p, sn || n, color, st || [0, 0], material, id);
+          for (const [p, st, sn] of tri) this.vertex(p, sn || n, curColor, st || [0, 0], curMat, id);
           this.indices.push(k, k + 1, k + 2);
         }
       }

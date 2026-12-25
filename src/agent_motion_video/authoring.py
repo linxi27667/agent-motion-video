@@ -13,6 +13,7 @@ from .templates import SUPPORTED_ASPECTS, default_audio_settings
 _ASSETS_DIR = Path(__file__).with_name("assets")
 _STUDIO_HTML = _ASSETS_DIR / "studio.html"
 _AMV_CRAFT_JS = _ASSETS_DIR / "amv_craft.js"
+_AMV_RECIPES_JS = _ASSETS_DIR / "amv_recipes.js"
 
 STUDIO_FORMAT = "amv-studio-1"
 SUPPORTED_LOOKS = (
@@ -99,6 +100,7 @@ def scaffold_studio(
         "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
         "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
         "amv_craft.js": _AMV_CRAFT_JS.read_text(encoding="utf-8"),
+        "amv_recipes.js": _AMV_RECIPES_JS.read_text(encoding="utf-8"),
         "amv_3d.js": (_ASSETS_DIR / "amv_3d.js").read_text(encoding="utf-8-sig"),
         "shots.js": starter_shots,
     }

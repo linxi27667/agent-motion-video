@@ -147,9 +147,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_render.add_argument(
         "--tts-mode",
-        choices=["edge", "silent"],
+        choices=["edge", "voicebox", "auto", "silent"],
         default="edge",
-        help="TTS backend ('edge' for Microsoft neural voice, 'silent' for offline dry-run).",
+        help="TTS backend: 'edge' (Microsoft neural), 'voicebox' (local Voicebox server), 'auto' (Voicebox if online else fallback), or 'silent'.",
+    )
+    p_render.add_argument(
+        "--voicebox-url",
+        default=None,
+        help="Optional local Voicebox base URL (defaults to AMV_VOICEBOX_URL or http://127.0.0.1:17493).",
+    )
+    p_render.add_argument(
+        "--tts-fallback",
+        choices=["edge", "silent", "none"],
+        default="edge",
+        help="Fallback backend when --tts-mode voicebox|auto cannot reach Voicebox (default: edge).",
     )
     p_render.add_argument(
         "--sync-mode",
@@ -280,7 +291,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_audio = sub.add_parser("soundtrack", help="Preview a tutorial mix, dry voice, SRT and frame timeline.")
     p_audio.add_argument("--manifest", required=True, type=Path)
     p_audio.add_argument("--out-dir", required=True, type=Path)
-    p_audio.add_argument("--tts-mode", choices=["edge", "silent"], default="edge")
+    p_audio.add_argument("--tts-mode", choices=["edge", "voicebox", "auto", "silent"], default="edge")
+    p_audio.add_argument("--voicebox-url", default=None)
+    p_audio.add_argument("--tts-fallback", choices=["edge", "silent", "none"], default="edge")
     p_audio.add_argument("--no-bgm", action="store_true")
     p_author.add_argument(
         "--look",
@@ -308,6 +321,112 @@ def build_parser() -> argparse.ArgumentParser:
     p_sf.add_argument(
         "--frames-dir", default=None, type=Path, help="Optional directory to also save full-resolution individual PNGs."
     )
+
+    # 11. footage (video-use editing primitives & hybrid EDL composer)
+    p_ft = sub.add_parser(
+        "footage",
+        help="Real-footage editing primitives (probe, trim, concat, grade, align-audio, compose, render-edl).",
+    )
+    ft_sub = p_ft.add_subparsers(dest="footage_cmd", required=True)
+
+    p_ft_probe = ft_sub.add_parser("probe", help="Inspect clip resolution, rational FPS, rotation, HDR, and audio.")
+    p_ft_probe.add_argument("--input", required=True, type=Path)
+
+    p_ft_trim = ft_sub.add_parser("trim", help="Trim/retime/grade a clip with 30ms anti-pop edge audio fades.")
+    p_ft_trim.add_argument("--input", required=True, type=Path)
+    p_ft_trim.add_argument("--out", required=True, type=Path)
+    p_ft_trim.add_argument("--start", default=0.0, type=float)
+    p_ft_trim.add_argument("--end", default=None, type=float)
+    p_ft_trim.add_argument("--duration", default=None, type=float)
+    p_ft_trim.add_argument("--speed", default=1.0, type=float)
+    p_ft_trim.add_argument("--grade", default=None, help="Preset (auto, subtle, neutral_punch, warm_cinematic, none) or ffmpeg filter.")
+    p_ft_trim.add_argument("--width", default=None, type=int)
+    p_ft_trim.add_argument("--height", default=None, type=int)
+    p_ft_trim.add_argument("--fps", default=None)
+    p_ft_trim.add_argument("--draft", action="store_true")
+    p_ft_trim.add_argument("--preview", action="store_true")
+
+    p_ft_concat = ft_sub.add_parser("concat", help="Concatenate clips losslessly when uniform, else normalize first.")
+    p_ft_concat.add_argument("--inputs", required=True, nargs="+", type=Path)
+    p_ft_concat.add_argument("--out", required=True, type=Path)
+    p_ft_concat.add_argument("--width", default=None, type=int)
+    p_ft_concat.add_argument("--height", default=None, type=int)
+    p_ft_concat.add_argument("--fps", default=None)
+
+    p_ft_grade = ft_sub.add_parser("grade", help="Auto-analyze or color-grade a footage clip.")
+    p_ft_grade.add_argument("--input", required=True, type=Path)
+    p_ft_grade.add_argument("--out", default=None, type=Path)
+    p_ft_grade.add_argument("--preset", default="auto")
+    p_ft_grade.add_argument("--analyze-only", action="store_true")
+
+    p_ft_align = ft_sub.add_parser("align-audio", help="Align external voiceover/BGM/SFX to a video clip.")
+    p_ft_align.add_argument("--video", required=True, type=Path)
+    p_ft_align.add_argument("--audio", required=True, type=Path)
+    p_ft_align.add_argument("--out", required=True, type=Path)
+    p_ft_align.add_argument("--mode", choices=["replace", "mix"], default="mix")
+    p_ft_align.add_argument("--offset", default=0.0, type=float)
+    p_ft_align.add_argument("--gain-db", default=0.0, type=float)
+    p_ft_align.add_argument("--base-gain-db", default=0.0, type=float)
+    p_ft_align.add_argument("--loudnorm", action="store_true")
+
+    p_ft_comp = ft_sub.add_parser("compose", help="Composite PTS-shifted code-motion overlay over footage + burn SRT last.")
+    p_ft_comp.add_argument("--base", required=True, type=Path)
+    p_ft_comp.add_argument("--overlay", default=None, type=Path)
+    p_ft_comp.add_argument("--out", required=True, type=Path)
+    p_ft_comp.add_argument("--start", default=0.0, type=float)
+    p_ft_comp.add_argument("--duration", default=None, type=float)
+    p_ft_comp.add_argument("--x", default="0")
+    p_ft_comp.add_argument("--y", default="0")
+    p_ft_comp.add_argument("--opacity", default=1.0, type=float)
+    p_ft_comp.add_argument("--subtitles", default=None, type=Path)
+    p_ft_comp.add_argument("--loudnorm", action="store_true")
+
+    p_ft_edl = ft_sub.add_parser("render-edl", help="Compile a video-use-compatible EDL JSON into a final MP4.")
+    p_ft_edl.add_argument("--edl", required=True, type=Path)
+    p_ft_edl.add_argument("--out", required=True, type=Path)
+    p_ft_edl.add_argument("--fps", default=None)
+    p_ft_edl.add_argument("--width", default=None, type=int)
+    p_ft_edl.add_argument("--height", default=None, type=int)
+    p_ft_edl.add_argument("--preview", action="store_true")
+    p_ft_edl.add_argument("--draft", action="store_true")
+    p_ft_edl.add_argument("--no-loudnorm", action="store_true")
+
+    # 12. reverse (rea-video shot-by-shot decomposer -> editable manifest.json skeleton)
+    p_rev = sub.add_parser(
+        "reverse",
+        help="Reverse-decompose a reference video into shot cuts, pacing, transitions, and an editable manifest.json skeleton.",
+    )
+    p_rev.add_argument("--video", required=True, type=Path)
+    p_rev.add_argument("--out", required=True, type=Path, help="Output manifest.json path.")
+    p_rev.add_argument("--breakdown-out", default=None, type=Path, help="Optional detailed breakdown JSON output.")
+    p_rev.add_argument("--write-shots", action="store_true", help="Also emit starter shots.js using AMVRecipes placeholders.")
+    p_rev.add_argument("--title", default=None)
+    p_rev.add_argument("--look", choices=list(SUPPORTED_LOOKS), default="studio_dark")
+    p_rev.add_argument("--sync-mode", choices=["fixed", "atomic"], default="fixed")
+    p_rev.add_argument("--sample-fps", default=None, type=float)
+    p_rev.add_argument("--min-shot", default=0.35, type=float)
+    p_rev.add_argument("--cut-threshold", default=0.30, type=float)
+    p_rev.add_argument("--no-dissolve", action="store_true")
+
+    # 13. recipes (video-shotcraft curated Canvas 2D shot recipes & promo arc)
+    p_rec = sub.add_parser("recipes", help="Browse curated Canvas 2D shot recipes and promo energy-arc pacing plans.")
+    rec_sub = p_rec.add_subparsers(dest="recipes_cmd", required=True)
+    p_rec_ls = rec_sub.add_parser("list", help="List built-in shot recipes.")
+    p_rec_ls.add_argument("--category", default=None)
+    p_rec_ls.add_argument("--tag", default=None)
+    p_rec_show = rec_sub.add_parser("show", help="Show details for a single shot recipe.")
+    p_rec_show.add_argument("name")
+    p_rec_arc = rec_sub.add_parser("arc", help="Compute a 4-stage promo energy-arc duration plan.")
+    p_rec_arc.add_argument("--duration", default=45.0, type=float)
+    p_rec_arc.add_argument("--fps", default=30, type=int)
+
+    # 14. tts (Voicebox local TTS server probe & voices)
+    p_tts = sub.add_parser("tts", help="Inspect optional local Voicebox TTS server readiness and voice profiles.")
+    tts_sub = p_tts.add_subparsers(dest="tts_cmd", required=True)
+    p_tts_probe = tts_sub.add_parser("probe", help="Check whether a local Voicebox server is reachable.")
+    p_tts_probe.add_argument("--url", default=None)
+    p_tts_voices = tts_sub.add_parser("voices", help="List voices exposed by a local Voicebox server.")
+    p_tts_voices.add_argument("--url", default=None)
 
     return parser
 
@@ -348,7 +467,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "soundtrack":
         from .tutorial import soundtrack
 
-        result = soundtrack(args.manifest, args.out_dir, tts_mode=args.tts_mode, no_bgm=args.no_bgm)
+        result = soundtrack(
+            args.manifest,
+            args.out_dir,
+            tts_mode=args.tts_mode,
+            no_bgm=args.no_bgm,
+            voicebox_url=args.voicebox_url,
+            tts_fallback=args.tts_fallback,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
@@ -435,6 +561,8 @@ def main(argv: list[str] | None = None) -> int:
             workers=args.workers,
             speed=args.speed,
             voice_only_out=args.voice_only_out,
+            voicebox_url=args.voicebox_url,
+            tts_fallback=args.tts_fallback,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -507,6 +635,140 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "director-brief":
         result = recommend_scene_direction(topic=args.topic, aspect=args.aspect)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "footage":
+        from .footage import (
+            align_audio_to_video,
+            apply_grade,
+            auto_grade_for_clip,
+            composite_overlays,
+            concat_clips,
+            probe_clip_info,
+            render_edl,
+            trim_clip,
+        )
+
+        fc = args.footage_cmd
+        if fc == "probe":
+            result = probe_clip_info(args.input).to_dict()
+        elif fc == "trim":
+            result = trim_clip(
+                args.input,
+                args.out,
+                start_sec=args.start,
+                end_sec=args.end,
+                duration_sec=args.duration,
+                speed=args.speed,
+                grade=args.grade,
+                width=args.width,
+                height=args.height,
+                fps=args.fps,
+                preview=args.preview,
+                draft=args.draft,
+            )
+        elif fc == "concat":
+            result = concat_clips(
+                args.inputs,
+                args.out,
+                width=args.width,
+                height=args.height,
+                fps=args.fps,
+            )
+        elif fc == "grade":
+            if args.analyze_only or args.out is None:
+                flt, stats = auto_grade_for_clip(args.input)
+                result = {"input": str(args.input), "filter": flt, "stats": stats}
+            else:
+                result = apply_grade(args.input, args.out, grade=args.preset)
+        elif fc == "align-audio":
+            result = align_audio_to_video(
+                args.video,
+                args.audio,
+                args.out,
+                mode=args.mode,
+                offset_sec=args.offset,
+                gain_db=args.gain_db,
+                base_gain_db=args.base_gain_db,
+                loudnorm=args.loudnorm,
+            )
+        elif fc == "compose":
+            overlays = []
+            if args.overlay is not None:
+                ov_item: dict = {
+                    "file": str(args.overlay),
+                    "start_in_output": args.start,
+                    "x": args.x,
+                    "y": args.y,
+                    "opacity": args.opacity,
+                }
+                if args.duration is not None:
+                    ov_item["duration"] = args.duration
+                overlays.append(ov_item)
+            result = composite_overlays(
+                args.base,
+                overlays,
+                args.out,
+                subtitles_path=args.subtitles,
+                loudnorm=args.loudnorm,
+            )
+        else:  # render-edl
+            result = render_edl(
+                args.edl,
+                args.out,
+                fps=args.fps,
+                width=args.width,
+                height=args.height,
+                preview=args.preview,
+                draft=args.draft,
+                loudnorm=not args.no_loudnorm,
+            )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "reverse":
+        from .reverse import reverse_video_to_manifest
+
+        result = reverse_video_to_manifest(
+            args.video,
+            args.out,
+            breakdown_out=args.breakdown_out,
+            write_shots=args.write_shots,
+            title=args.title,
+            look=args.look,
+            sync_mode=args.sync_mode,
+            sample_fps=args.sample_fps,
+            min_shot_s=args.min_shot,
+            cut_threshold=args.cut_threshold,
+            detect_dissolve=not args.no_dissolve,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "recipes":
+        from .recipes import build_promo_arc_plan, get_recipe, list_recipes
+
+        rc = args.recipes_cmd
+        if rc == "list":
+            result = {"recipes": list_recipes(category=args.category, tag=args.tag)}
+        elif rc == "show":
+            try:
+                result = get_recipe(args.name)
+            except KeyError as exc:
+                parser.error(str(exc))
+        else:
+            result = build_promo_arc_plan(duration_sec=args.duration, fps=args.fps)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "tts":
+        from .tts_provider import list_voicebox_voices, probe_voicebox
+
+        if args.tts_cmd == "probe":
+            result = probe_voicebox(args.url).to_dict()
+        else:
+            result = {"voices": list_voicebox_voices(args.url)}
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

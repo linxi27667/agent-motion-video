@@ -48,7 +48,6 @@ from .narration import (
     normalize_scene_clauses,
     pad_audio_clip_to_wav,
     probe_media_duration,
-    synthesize_tts_mp3,
     write_silent_wav,
 )
 from .stage import build_browser_launch_args, load_stage, step_frame
@@ -154,6 +153,9 @@ def detect_environment() -> dict:
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     browser_exe = detect_browser_executable()
     fonts = detect_cjk_fonts()
+    from .tts_provider import probe_voicebox
+
+    vb = probe_voicebox(timeout_sec=0.35, include_voices=False)
     return {
         "python_version": sys.version.split()[0],
         "platform": platform.system(),
@@ -162,6 +164,8 @@ def detect_environment() -> dict:
         "browser_kind": Path(browser_exe).name if browser_exe else "playwright-managed-fallback",
         "detected_fonts": fonts,
         "supported_looks": list(SUPPORTED_LOOKS),
+        "voicebox_available": vb.available,
+        "voicebox_url": vb.url,
     }
 
 
@@ -411,6 +415,8 @@ def render_project(
     voice_only_out: Path | None = None,
     work_dir: Path | None = None,
     quality: str | None = None,
+    voicebox_url: str | None = None,
+    tts_fallback: str = "edge",
 ) -> dict:
     """Render a manifest.json + studio.html project into a frame-exact H.264/AAC MP4."""
     t_start = time.time()
@@ -458,6 +464,11 @@ def render_project(
     effective_speed = float(speed if speed is not None else render_cfg.get("speed", default_speed))
 
     tts_cfg = manifest.get("tts") or manifest.get("audio", {})
+    vb_cfg = tts_cfg.get("voicebox") or {}
+    effective_vb_url = voicebox_url or vb_cfg.get("url")
+    effective_vb_voice = str(vb_cfg.get("voice") or "")
+    effective_vb_model = str(vb_cfg.get("model") or "tts-1")
+    effective_vb_instructions = vb_cfg.get("instructions")
     voice = tts_cfg.get("voice", DEFAULT_VOICE)
     rate = tts_cfg.get("rate", "+5%" if paragraph else DEFAULT_RATE)
     lead_in_sec = float(tts_cfg.get("lead_in_sec", 0.20))
@@ -532,6 +543,7 @@ def render_project(
             voice_master_wav, stage_plans, total_dur, bgm_source = prepare_tutorial(
                 manifest, project_dir, scratch, fps=fps, speed=effective_speed, tts_mode=tts_mode,
                 no_bgm=no_bgm, start_sec=effective_bgm_start,
+                voicebox_url=effective_vb_url, tts_fallback=tts_fallback,
             )
         elif effective_sync == "atomic":
             # Step 1A: Sample-accurate 1:1 atomic clause synthesis + bilingual pause tightening
@@ -546,9 +558,16 @@ def render_project(
                 stage_pre_sec=0.05 if tts_mode == "silent" else lead_in_sec,
                 stage_post_sec=0.10 if tts_mode == "silent" else tail_pad_sec,
                 ffmpeg_exe=ffmpeg_exe,
+                voicebox_url=effective_vb_url,
+                voicebox_voice=effective_vb_voice,
+                voicebox_model=effective_vb_model,
+                voicebox_instructions=effective_vb_instructions,
+                tts_fallback=tts_fallback,
             )
         else:
             # Step 1B: Legacy whole-scene TTS + beat-grid scene snapping
+            from .tts_provider import synthesize_with_provider
+
             raw_clips: list[Path] = []
             speech_durs: list[float] = []
             for idx, sc in enumerate(scenes):
@@ -562,17 +581,30 @@ def render_project(
                         sample_rate=sample_rate,
                     )
                     dur = max(0.4, est_dur)
-                elif tts_mode == "edge":
-                    clip = synthesize_tts_mp3(
+                elif tts_mode in {"edge", "voicebox", "auto"}:
+                    clip, actual_backend = synthesize_with_provider(
                         text=sc.narration,
-                        out_mp3=scratch / f"raw_{idx:02d}_{sc.key}.mp3",
+                        out_path=scratch / f"raw_{idx:02d}_{sc.key}.mp3",
+                        tts_mode=tts_mode,
                         voice=voice,
                         rate=rate,
                         auto_pace=True,
+                        voicebox_url=effective_vb_url,
+                        voicebox_voice=effective_vb_voice,
+                        voicebox_model=effective_vb_model,
+                        voicebox_instructions=effective_vb_instructions,
+                        fallback=tts_fallback,
+                        sample_rate=sample_rate,
                     )
-                    dur = probe_media_duration(clip, ffmpeg_exe=ffmpeg_exe)
+                    dur = (
+                        probe_media_duration(clip, ffmpeg_exe=ffmpeg_exe)
+                        if actual_backend != "silent"
+                        else max(0.4, sc.duration_sec or estimate_speaking_duration(sc.narration, lead_in_sec=0.0, tail_pad_sec=0.0))
+                    )
                 else:
-                    raise ValueError(f"Unsupported tts_mode: {tts_mode} (expected 'edge' or 'silent')")
+                    raise ValueError(
+                        f"Unsupported tts_mode: {tts_mode} (expected 'edge', 'voicebox', 'auto', or 'silent')"
+                    )
                 raw_clips.append(clip)
                 speech_durs.append(dur)
 

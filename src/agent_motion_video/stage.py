@@ -12,6 +12,7 @@ from pathlib import Path
 from playwright.sync_api import Page
 
 _AMV_CRAFT_JS = Path(__file__).with_name("assets") / "amv_craft.js"
+_AMV_RECIPES_JS = Path(__file__).with_name("assets") / "amv_recipes.js"
 
 
 def build_browser_launch_args(*, force_software_gl: bool = False) -> list[str]:
@@ -87,6 +88,10 @@ def load_stage(page: Page, studio_html: Path, manifest: dict, project_dir: Path)
         has_craft = page.evaluate("() => Boolean(window.AMVCraft)")
         if not has_craft:
             page.evaluate(_AMV_CRAFT_JS.read_text(encoding="utf-8"))
+    if _AMV_RECIPES_JS.is_file():
+        has_recipes = page.evaluate("() => Boolean(window.AMVRecipes)")
+        if not has_recipes:
+            page.evaluate(_AMV_RECIPES_JS.read_text(encoding="utf-8"))
     if manifest:
         page.evaluate(
             "m => { if (typeof window.initStudioManifest === 'function') window.initStudioManifest(m); }",

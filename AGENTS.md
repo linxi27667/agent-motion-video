@@ -12,4 +12,10 @@ Start with a one-sentence takeaway, a look preset (material, lighting, typograph
 
 Before rendering the full video, run `amv styleframes` to inspect every scene's art direction, lighting, typography, and visual hierarchy in seconds. For narrated explainers, also check layout and motion with `amv audit --check-layout --check-motion`. After visual review, render with `--capture png`, inspect the exported contact sheet, and verify the exported streams.
 
+For fused production workflows, use:
+- `amv footage {probe|trim|concat|grade|align-audio|compose|render-edl}` to trim, retime, auto-grade, align audio, and composite motion overlays onto live-action footage (adapted from `video-use`, MIT).
+- `amv reverse --video ref.mp4 --out manifest.json --write-shots` to decompose reference footage into editable `amv-studio-1` scenes with transition and pacing metadata (adapted from `rea-video`, Apache-2.0, zero OpenCV).
+- `window.AMVRecipes` (`amv_recipes.js`) and `amv recipes {list|show|arc}` for 16 curated zero-dependency Canvas 2D shot recipes and the 4-stage promo energy arc (adapted from `video-shotcraft`, Apache-2.0).
+- `amv tts {probe|voices}` and `--tts-mode {edge|voicebox|auto|silent}` (`--voicebox-url`, `--tts-fallback edge|silent|none`) for optional local Voicebox speech synthesis with graceful offline fallback (MIT).
+
 For changes to the engine, run `uv run ruff check .` and `uv run pytest -q`. Built-in demo HTML is in `src/agent_motion_video/assets/templates/`. Keep existing manifests and frame hooks compatible.

@@ -145,7 +145,19 @@ def mix_tutorial(reader: BinaryIO, music: Path, target: Path, manifest, plans, f
                     decoder.kill()
 
 
-def prepare_tutorial(manifest, project, scratch, *, fps, speed, tts_mode, no_bgm=False, start_sec=None):
+def prepare_tutorial(
+    manifest,
+    project,
+    scratch,
+    *,
+    fps,
+    speed,
+    tts_mode,
+    no_bgm=False,
+    start_sec=None,
+    voicebox_url=None,
+    tts_fallback="edge",
+):
     """Compile the same master for a quick listen and for the video renderer."""
     validate_tutorial(manifest)
     scratch.mkdir(parents=True, exist_ok=True)
@@ -163,6 +175,8 @@ def prepare_tutorial(manifest, project, scratch, *, fps, speed, tts_mode, no_bgm
             speed=speed,
             tts_mode=tts_mode,
             float_master=master if music else None,
+            voicebox_url=voicebox_url,
+            tts_fallback=tts_fallback,
         )
         frames = sum(p["n_frames"] for p in plans)
         if music:
@@ -189,7 +203,15 @@ def prepare_tutorial(manifest, project, scratch, *, fps, speed, tts_mode, no_bgm
     return voice, plans, frames / fps, source
 
 
-def soundtrack(manifest_path: Path, out_dir: Path, *, tts_mode="edge", no_bgm=False):
+def soundtrack(
+    manifest_path: Path,
+    out_dir: Path,
+    *,
+    tts_mode="edge",
+    no_bgm=False,
+    voicebox_url=None,
+    tts_fallback="edge",
+):
     """Preview audio, captions and cut timings without launching the graphics renderer."""
     from .authoring import validate_studio
 
@@ -203,7 +225,15 @@ def soundtrack(manifest_path: Path, out_dir: Path, *, tts_mode="edge", no_bgm=Fa
     with tempfile.TemporaryDirectory(dir=out_dir) as folder:
         temp = Path(folder)
         _, plans, duration, source = prepare_tutorial(
-            manifest, manifest_path.parent, temp, fps=fps, speed=speed, tts_mode=tts_mode, no_bgm=no_bgm
+            manifest,
+            manifest_path.parent,
+            temp,
+            fps=fps,
+            speed=speed,
+            tts_mode=tts_mode,
+            no_bgm=no_bgm,
+            voicebox_url=voicebox_url,
+            tts_fallback=tts_fallback,
         )
         files = ["voice.wav", "captions.srt", "timeline.json"] + (["mix.wav"] if source else [])
         inputs = {manifest_path, source}

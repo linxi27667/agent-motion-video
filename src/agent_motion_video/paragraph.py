@@ -144,7 +144,20 @@ def tighten(samples, tight=False):
     return soft_clip(a, 0.54, 0.395), mask
 
 
-def _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, silent):
+def _scene_audio(
+    scene,
+    project,
+    ffmpeg,
+    tts,
+    speed,
+    fps,
+    lead,
+    silent,
+    *,
+    tts_mode="edge",
+    voicebox_url=None,
+    tts_fallback="edge",
+):
     if silent:
         lengths = [
             max(1, round(estimate_speaking_duration(c["tts"], lead_in_sec=0, tail_pad_sec=0) * fps / speed))
@@ -153,7 +166,48 @@ def _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, silent):
         return np.zeros(sum(lengths) * (RATE // fps), np.float32), [0] + [
             lead + int(i) for i in np.cumsum(lengths[:-1])
         ]
-    audio, marks = _take(scene, project, tts.get("voice", DEFAULT_VOICE), tts.get("rate", "+5%"))
+    voice = tts.get("voice", DEFAULT_VOICE)
+    rate = tts.get("rate", "+5%")
+    if rec := scene.get("recording"):
+        audio, marks = project / rec["file"], json.loads((project / rec["marks"]).read_text("utf-8-sig"))
+    elif tts_mode in ("voicebox", "auto"):
+        from .narration import probe_media_duration
+        from .tts_provider import estimate_word_marks, resolve_tts_backend, synthesize_voicebox_audio
+
+        vb_cfg = tts.get("voicebox") or {}
+        eff_url = voicebox_url or vb_cfg.get("url")
+        backend, _ = resolve_tts_backend(tts_mode, voicebox_url=eff_url, fallback=tts_fallback)
+        if backend == "silent":
+            return _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, True)
+        if backend == "voicebox":
+            text = "".join(c["tts"] for c in scene["clauses"])
+            vb_voice = vb_cfg.get("voice", "")
+            vb_model = vb_cfg.get("model", "tts-1")
+            cache = project / ".amv_cache" / "paragraph_voicebox"
+            cache.mkdir(parents=True, exist_ok=True)
+            key = hashlib.sha256(json.dumps([eff_url, vb_voice, vb_model, rate, text]).encode()).hexdigest()
+            audio = cache / f"{key}.wav"
+            meta = cache / f"{key}.json"
+            if not (audio.exists() and audio.stat().st_size and meta.exists()):
+                synthesize_voicebox_audio(
+                    text,
+                    audio,
+                    base_url=eff_url,
+                    voice=vb_voice,
+                    model=vb_model,
+                    instructions=vb_cfg.get("instructions"),
+                    response_format="wav",
+                    auto_pace=False,
+                )
+                dur = probe_media_duration(audio, ffmpeg_exe=ffmpeg)
+                marks = estimate_word_marks(text, dur)
+                meta.write_text(json.dumps(marks, ensure_ascii=False), "utf-8")
+            else:
+                marks = json.loads(meta.read_text("utf-8"))
+        else:
+            audio, marks = _take(scene, project, voice, rate)
+    else:
+        audio, marks = _take(scene, project, voice, rate)
     indices = word_indices(scene, marks)
     raw = subprocess.check_output(
         [
@@ -198,10 +252,12 @@ def build_paragraphs(
     speed: float,
     tts_mode: str,
     float_master: BinaryIO | None = None,
+    voicebox_url: str | None = None,
+    tts_fallback: str = "edge",
 ) -> list[dict]:
     """Compile final frame windows before rendering. All three clocks use these same integer cuts."""
-    if fps <= 0 or RATE % fps or not 0.5 <= speed <= 2 or tts_mode not in ("edge", "silent"):
-        raise ValueError("Paragraphs require fps dividing 48000, speed 0.5..2 and edge/silent TTS")
+    if fps <= 0 or RATE % fps or not 0.5 <= speed <= 2 or tts_mode not in ("edge", "voicebox", "auto", "silent"):
+        raise ValueError("Paragraphs require fps dividing 48000, speed 0.5..2 and edge/voicebox/auto/silent TTS")
     plans = []
     frame = RATE // fps
     start = 0
@@ -213,7 +269,17 @@ def build_paragraphs(
             tail = round(scene.get("tail_sec", 1.1 if last else 2 / 30) * fps)
             hold = min(tail, round(0.6 * fps)) if last else 0
             audio, cuts = _scene_audio(
-                scene, project, ffmpeg, manifest.get("tts", {}), speed, fps, lead, tts_mode == "silent"
+                scene,
+                project,
+                ffmpeg,
+                manifest.get("tts", {}),
+                speed,
+                fps,
+                lead,
+                tts_mode == "silent",
+                tts_mode=tts_mode,
+                voicebox_url=voicebox_url,
+                tts_fallback=tts_fallback,
             )
             n = max(
                 lead + math.ceil(len(audio) / frame) + tail,

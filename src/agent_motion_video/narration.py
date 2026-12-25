@@ -456,6 +456,11 @@ def build_atomic_scene_timeline(
     end_sentence_gap_sec: float = 0.22,
     polish_voice: bool = True,
     ffmpeg_exe: str | None = None,
+    voicebox_url: str | None = None,
+    voicebox_voice: str = "",
+    voicebox_model: str = "tts-1",
+    voicebox_instructions: str | None = None,
+    tts_fallback: str = "edge",
 ) -> tuple[Path, list[dict], float]:
     """Synthesize atomic clauses, tighten bilingual pauses, and lock cue windows to exact frame samples.
 
@@ -492,21 +497,48 @@ def build_atomic_scene_timeline(
                 )
                 c_frames = max(1, int(round(est_sec * sample_rate)))
                 pcm_bytes = b"\x00\x00\x00\x00" * c_frames
-            elif tts_mode == "edge":
-                mp3_path = work_dir / f"atomic_s{s_idx:02d}_c{c_idx:02d}.mp3"
-                synthesize_tts_mp3(
-                    text=spec.tts_text,
-                    out_mp3=mp3_path,
-                    voice=voice,
-                    rate=rate,
-                    auto_pace=False,
-                )
-                raw_pcm = _decode_media_to_s16le(mp3_path, sample_rate=sample_rate, ffmpeg_exe=exe)
-                pcm_bytes = tighten_pcm_pauses_s16le(
-                    raw_pcm,
-                    tts_text=spec.tts_text,
-                    sample_rate=sample_rate,
-                )
+            elif tts_mode in {"edge", "voicebox", "auto"}:
+                if tts_mode == "edge":
+                    mp3_path = work_dir / f"atomic_s{s_idx:02d}_c{c_idx:02d}.mp3"
+                    synthesize_tts_mp3(
+                        text=spec.tts_text,
+                        out_mp3=mp3_path,
+                        voice=voice,
+                        rate=rate,
+                        auto_pace=False,
+                    )
+                    clip_path, actual_backend = mp3_path, "edge"
+                else:
+                    from .tts_provider import synthesize_with_provider
+
+                    base_clip = work_dir / f"atomic_s{s_idx:02d}_c{c_idx:02d}.mp3"
+                    clip_path, actual_backend = synthesize_with_provider(
+                        text=spec.tts_text,
+                        out_path=base_clip,
+                        tts_mode=tts_mode,
+                        voice=voice,
+                        rate=rate,
+                        auto_pace=False,
+                        voicebox_url=voicebox_url,
+                        voicebox_voice=voicebox_voice,
+                        voicebox_model=voicebox_model,
+                        voicebox_instructions=voicebox_instructions,
+                        fallback=tts_fallback,
+                        sample_rate=sample_rate,
+                    )
+                if actual_backend == "silent":
+                    est_sec = max(
+                        0.35,
+                        estimate_speaking_duration(spec.tts_text, lead_in_sec=0.0, tail_pad_sec=0.0),
+                    )
+                    pcm_bytes = b"\x00\x00\x00\x00" * max(1, int(round(est_sec * sample_rate)))
+                else:
+                    raw_pcm = _decode_media_to_s16le(clip_path, sample_rate=sample_rate, ffmpeg_exe=exe)
+                    pcm_bytes = tighten_pcm_pauses_s16le(
+                        raw_pcm,
+                        tts_text=spec.tts_text,
+                        sample_rate=sample_rate,
+                    )
             else:
                 raise ValueError(f"Unsupported tts_mode: {tts_mode}")
 

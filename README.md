@@ -172,14 +172,55 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
 
 | 命令 | 用途 |
 | :--- | :--- |
-| `detect` | 检查 FFmpeg、渲染浏览器与中文字体 |
-| `author` / `init` | 创建教程或原创工作室 / 内置主题演示 |
+| `detect` | 检查 FFmpeg、渲染浏览器、中文字体与本地 Voicebox 服务探测 |
+| `author` / `init` | 创建教程、空白电影、三模式样片或原创工作室 / 内置主题演示 |
+| `modes` / `showcase` | 列出电影模式 / 导出离线可切换放映室 HTML |
 | `soundtrack` | 教程工程先试听，导出 `mix.wav`、`voice.wav`、`captions.srt` 与 `timeline.json` |
 | `styleframes` | 秒级导出各幕定妆静帧，先审美术再花时间全片渲染 |
-| `audit` / `contact-sheet` | 检查 JS 报错、字幕行数、文字压框、低动效与成片流规格 / 导出关键帧拼图 |
-| `render` | 逐帧渲染 1080p H.264 + AAC 成片，支持 `--voice-only-out` 纯人声母版与多进程并行 |
-| `director-brief` / `spec` | 导出编导叙事建议 / 内置 `AMVKit` 图元接口契约 |
+| `audit` / `contact-sheet` | 检查 JS 报错、字幕行数、文字压框、低动效与成片流规格（支持 `--check-cinema` 软提示）/ 导出关键帧拼图 |
+| `render` | 逐帧渲染 1080p H.264 + AAC 成片，支持 `--voice-only-out`、`--quality draft\|fine`、`--tts-mode edge\|voicebox\|auto\|silent` 与多进程并行 |
+| `footage` | 实拍素材剪辑原语（`probe` / `trim` / `concat` / `grade` / `align-audio` / `compose` / `render-edl`），支持变速、30ms 防爆音淡入淡出、自动调色、代码动效叠加与 `-14 LUFS` 响度规范 |
+| `reverse` | 参考视频逐镜头逆向拆解（纯 FFmpeg + NumPy），输出可编辑的 `amv-studio-1` `manifest.json` 骨架、节奏报告与可选 `shots.js` |
+| `recipes` | 浏览内置 16 套零依赖 Canvas 2D 镜头配方与 4 段 `promo-energy-arc` 节奏模板（`list` / `show` / `arc`） |
+| `tts` | 探测本地 Voicebox 服务健康与可用音色（`probe` / `voices`），离线自动优雅回退至 `edge` 或 `silent` |
+| `director-brief` / `spec` | 导出编导叙事建议 / 内置 `AMVKit` / `AMV3D` / 融合能力接口契约 |
 | `beat-grid` / `synth-bgm` / `mix-bgm` | 查节拍 / 合成配乐 / 为已有成片无损混音 |
+
+---
+
+## 融合工作流：实拍剪辑 · 逆向拆解 · 镜头配方 · 本地配音
+
+1. **实拍素材 + 代码动效混排（源自 `video-use`，MIT）**
+   ```powershell
+   uv run amv footage probe --input raw.mp4
+   uv run amv footage trim --input raw.mp4 --out seg1.mp4 --start 2.0 --end 8.5 --speed 1.25 --grade auto
+   uv run amv footage compose --base seg1.mp4 --overlay title.mp4 --out mixed.mp4 --start 1.0 --subtitles captions.srt --loudnorm
+   uv run amv footage render-edl --edl edl.json --out final.mp4
+   ```
+   支持旋转感知、HDR 探测、无音轨自动补立体声静音、混合分辨率自动归一化拼接、`signalstats` 自动调色（`subtle` / `neutral_punch` / `warm_cinematic` / `auto`）、PTS 偏移叠加与字幕置顶烧录。
+
+2. **参考视频逐镜头逆向拆解（源自 `rea-video`，Apache-2.0）**
+   ```powershell
+   uv run amv reverse --video ref.mp4 --out ./remake/manifest.json --breakdown-out ./remake/breakdown.json --write-shots
+   ```
+   纯 `imageio-ffmpeg + numpy`（零 OpenCV 依赖）识别硬切、跳切、黑/白淡入淡出、叠化、擦除与闪白，并扫描容器元数据签名与 GB 45438-2025 隐式 AIGC 标识，直接产出通过 `validate_studio()` 校验的可编辑骨架，并为每镜推荐匹配的 `AMVRecipes` 配方。
+
+3. **16 套电影级 Canvas 2D 镜头配方库（源自 `video-shotcraft`，Apache-2.0）**
+   ```powershell
+   uv run amv recipes list --tag tutorial
+   uv run amv recipes show scanline_annotate_focus
+   uv run amv recipes arc --duration 45 --fps 30
+   ```
+   `stage.py` 自动注入 `window.AMVRecipes`（新工作室也会随项目拷贝 `amv_recipes.js`），包含 `letterspace_materialize`、`paper_title_card`、`crash_zoom_punch`、`spotlight_hero_card`、`scanline_annotate_focus`、`spotlight_sweep_reveal`、`impact_hit_feedback`、`marker_underline_title`、`type_and_filter`、`deck_deal_flyin`、`product_card_assemble`、`before_after_slider`、`oscilloscope_stream`、`axis_rescale_shock`、`gauge_needle_selftest` 与 `circle_match_iris`。
+
+4. **可插拔本地 Voicebox TTS 适配（源自 `voicebox`，MIT）**
+   ```powershell
+   uv run amv tts probe
+   uv run amv render --manifest ./lesson/manifest.json --out ./lesson/final.mp4 --tts-mode auto --tts-fallback edge
+   ```
+   默认探测 `http://127.0.0.1:17493`（可通过 `AMV_VOICEBOX_URL` 或 `--voicebox-url` 或 `manifest.tts.voicebox` 覆盖），兼容 OpenAI 协议 `POST /v1/audio/speech`；未部署或离线时按 `--tts-fallback` 自动优雅回退，不中断渲染。
+
+详见第三方协议与来源说明：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 

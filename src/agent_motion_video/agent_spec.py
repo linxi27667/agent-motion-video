@@ -191,4 +191,10 @@ def build_agent_authoring_spec(
             "uv run amv render --manifest manifest.json --out film.mp4 --capture png --supersample 1.5 --workers 3 --voice-only-out film_voice.mp4",
             "uv run amv contact-sheet --video film.mp4 --out qa_3x3.jpg --cols 3 --rows 3",
         ],
+        "fusion_capabilities": {
+            "footage_editing": "amv footage {probe|trim|concat|align-audio|compose|render-edl|grade} (video-use MIT primitives: speed ramp, 30ms fades, signalstats auto-grade, hybrid motion overlays, subtitles-last, -14 LUFS loudnorm).",
+            "reference_reverse": "amv reverse --video ref.mp4 --out manifest.json [--breakdown-out breakdown.json --write-shots] (rea-video Apache-2.0 heuristics, zero OpenCV).",
+            "shot_recipes": "window.AMVRecipes (16 zero-dependency Canvas 2D recipes adapted from video-shotcraft Apache-2.0). Query via `amv recipes list|show|arc`.",
+            "local_tts": "amv tts {probe|voices} and --tts-mode {edge|voicebox|auto|silent} [--voicebox-url URL --tts-fallback edge|silent|none] (Voicebox MIT OpenAI-compatible HTTP adapter).",
+        },
     }

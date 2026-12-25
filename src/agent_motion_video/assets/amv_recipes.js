@@ -69,6 +69,17 @@
     };
   }
 
+  function isDarkHex(hex) {
+    if (typeof hex !== "string") return true;
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) return true;
+    const h = m[1].length === 3 ? m[1].split("").map(c => c + c).join("") : m[1];
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+  }
+
   function roundBox(ctx, x, y, w, h, r, fill, stroke, lw = 2) {
     ctx.save();
     ctx.beginPath();
@@ -121,11 +132,21 @@
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
 
-      const p = easeInOutCubic(sub(t, 0.14, 0.68));
+      // Ambient drifting radial key light so the opening feels alive immediately.
+      const glowX = lerp(w * 0.34, w * 0.66, easeInOutCubic(t));
+      const glow = ctx.createRadialGradient(glowX, h * 0.48, 24 * unit, glowX, h * 0.48, Math.max(w, h) * 0.46);
+      glow.addColorStop(0, "rgba(88,216,255,0.22)");
+      glow.addColorStop(0.45, "rgba(88,216,255,0.06)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, w, h);
+
+      const p = easeInOutCubic(sub(t, 0.04, 0.56));
+      const drawDash = 0.14 + 0.86 * p;
       const word = o.title.toUpperCase();
       const chars = [...word];
       const fontSize = Math.round(96 * unit);
-      const tracking = fontSize * 0.42;
+      const tracking = fontSize * lerp(0.56, 0.36, easeOutCubic(sub(t, 0.0, 0.68)));
       ctx.save();
       ctx.font = `600 ${fontSize}px ${FONT_MONO}`;
       ctx.textAlign = "center";
@@ -133,18 +154,36 @@
       const widths = chars.map(ch => ctx.measureText(ch).width + tracking);
       const totalW = widths.reduce((a, b) => a + b, -tracking);
       let cx = w / 2 - totalW / 2;
+
+      // Subtle architectural baseline rule expanding outward with wordmark tracking.
+      const ruleW = Math.min(w * 0.72, totalW * (0.35 + 0.65 * easeOutCubic(sub(t, 0.04, 0.62))));
+      ctx.strokeStyle = o.accent;
+      ctx.globalAlpha = 0.25 + 0.55 * easeOutCubic(sub(t, 0.04, 0.5));
+      ctx.lineWidth = Math.max(1.5, 2.2 * unit);
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - ruleW / 2, h * 0.555);
+      ctx.lineTo(w / 2 + ruleW / 2, h * 0.555);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
       for (let i = 0; i < chars.length; i++) {
         const cw = widths[i] - tracking;
         const px = cx + cw / 2;
-        const py = h * 0.48;
+        const py = h * 0.47;
         ctx.save();
-        ctx.globalAlpha = 0.18 + 0.82 * p;
+        // Faint guide outline for legibility on early frames.
+        ctx.globalAlpha = 0.14 * (1 - p);
+        ctx.strokeStyle = o.accent;
+        ctx.lineWidth = Math.max(1, 1.5 * unit);
+        ctx.strokeText(chars[i], px, py);
+
+        ctx.globalAlpha = 0.35 + 0.65 * p;
         ctx.strokeStyle = o.ink;
         ctx.lineWidth = Math.max(1.5, 2.8 * unit);
-        ctx.setLineDash([Math.max(40, fontSize * 3.8) * p, fontSize * 4.5]);
+        ctx.setLineDash([Math.max(60, fontSize * 4.0) * drawDash, fontSize * 4.5]);
         ctx.strokeText(chars[i], px, py);
-        if (p > 0.72) {
-          ctx.globalAlpha = sub(p, 0.72, 1.0);
+        if (p > 0.58) {
+          ctx.globalAlpha = sub(p, 0.58, 0.96);
           ctx.fillStyle = o.ink;
           ctx.fillText(chars[i], px, py);
         }
@@ -152,10 +191,10 @@
         cx += widths[i];
       }
       if (o.subtitle) {
-        ctx.globalAlpha = easeOutCubic(sub(t, 0.62, 0.88));
+        ctx.globalAlpha = easeOutCubic(sub(t, 0.38, 0.72));
         ctx.font = `500 ${Math.round(28 * unit)}px ${FONT_UI}`;
         ctx.fillStyle = o.accent;
-        ctx.fillText(o.subtitle, w / 2, h * 0.61, w * 0.78);
+        ctx.fillText(o.subtitle, w / 2, h * 0.615, w * 0.78);
       }
       ctx.restore();
     },
@@ -165,16 +204,23 @@
       const o = defaults(raw);
       const { width: w, height: h, unit, t } = o;
       const paper = raw.bg || "#F6F2E9";
+      const dark = isDarkHex(paper);
       ctx.fillStyle = paper;
       ctx.fillRect(0, 0, w, h);
       const glow = ctx.createRadialGradient(w * 0.5, h * 0.46, 20 * unit, w * 0.5, h * 0.46, w * 0.55);
-      glow.addColorStop(0, "rgba(255,252,244,0.85)");
-      glow.addColorStop(1, "rgba(224,214,196,0.32)");
+      if (dark) {
+        glow.addColorStop(0, "rgba(255,255,255,0.06)");
+        glow.addColorStop(1, "rgba(0,0,0,0.42)");
+      } else {
+        glow.addColorStop(0, "rgba(255,252,244,0.85)");
+        glow.addColorStop(1, "rgba(224,214,196,0.32)");
+      }
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
 
-      const accentColor = raw.accent || "#B84724";
-      const ink = raw.ink || "#1C1E22";
+      const accentColor = raw.accent || (dark ? "#58D8FF" : "#B84724");
+      const ink = raw.ink || (dark ? "#F4F7FB" : "#1C1E22");
+      const subColor = dark ? o.muted : "#5B5F66";
       const words = o.title.split(/\s+/).filter(Boolean);
       const accentIdx = Number.isInteger(raw.accentWordIndex) ? raw.accentWordIndex : Math.max(0, words.length - 1);
       const fontSize = Math.round(92 * unit);
@@ -212,7 +258,7 @@
       if (o.subtitle) {
         ctx.globalAlpha = sub(t, 0.42, 0.66) * fadeOut;
         ctx.font = `500 ${Math.round(28 * unit)}px ${FONT_MONO}`;
-        ctx.fillStyle = "#5B5F66";
+        ctx.fillStyle = subColor;
         ctx.textAlign = "center";
         ctx.fillText(o.subtitle, w / 2, y + 118 * unit, w * 0.72);
       }
@@ -607,7 +653,7 @@
       if (o.subtitle) {
         ctx.globalAlpha = easeOutCubic(sub(t, 0.50, 0.72));
         ctx.font = `500 ${Math.round(32 * unit)}px ${FONT_UI}`;
-        ctx.fillStyle = "#5A6068";
+        ctx.fillStyle = isDarkHex(raw.bg || "#FAF7F0") ? o.muted : "#5A6068";
         ctx.fillText(o.subtitle, w / 2, y + 108 * unit, w * 0.76);
       }
       ctx.restore();

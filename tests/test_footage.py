@@ -197,3 +197,55 @@ def test_render_edl_and_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     )
     capsys.readouterr()
     assert cli_trim.exists()
+
+
+def test_concat_normalizes_mismatched_audio_rate_and_audit_diagnostics(tmp_path: Path) -> None:
+    from agent_motion_video.audit import audit_video_file
+
+    exe = imageio_ffmpeg.get_ffmpeg_exe()
+    clip_48k = _make_clip(tmp_path / "c48.mp4", color="0x204060", width=320, height=180, duration=1.0)
+    clip_44k = tmp_path / "c44.mp4"
+    subprocess.run(
+        [
+            exe,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x604020:s=320x180:r=30:d=1.0",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=520:sample_rate=44100:duration=1.0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-ar",
+            "44100",
+            "-ac",
+            "2",
+            "-shortest",
+            str(clip_44k),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    info48 = probe_clip_info(clip_48k)
+    info44 = probe_clip_info(clip_44k)
+    assert info48.audio_sample_rate == 48000 and info44.audio_sample_rate == 44100
+
+    joined = tmp_path / "joined_mixed_sr.mp4"
+    res = concat_clips([clip_48k, clip_44k], joined)
+    assert res["mode"] == "normalized_concat"
+    assert probe_clip_info(joined).audio_sample_rate == 48000
+
+    audit = audit_video_file(joined, sample_count=2, expected_width=320, expected_height=180)
+    assert "audio_max_volume_db" in audit and audit["audio_max_volume_db"] is not None
+    assert "audio_mean_volume_db" in audit and audit["audio_mean_volume_db"] is not None
+    assert "black_intervals" in audit and isinstance(audit["black_intervals"], list)

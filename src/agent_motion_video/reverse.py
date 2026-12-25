@@ -75,6 +75,7 @@ class FrameTrack:
     luma: np.ndarray
     luma_std: np.ndarray
     thumbs: np.ndarray  # (N, H, W) uint8 grayscale
+    color_changed: np.ndarray | None = None
 
     @property
     def n(self) -> int:
@@ -307,6 +308,7 @@ def build_frame_track(frames_rgb: np.ndarray, fps: float, duration_sec: float = 
     hist_dist = np.zeros(n, dtype=np.float32)
     pix_diff = np.zeros(n, dtype=np.float32)
     changed = np.zeros(n, dtype=np.float32)
+    color_changed = np.zeros(n, dtype=np.float32)
 
     prev_h = _color_hist(frames_rgb[0])
     for i in range(1, n):
@@ -315,8 +317,9 @@ def build_frame_track(frames_rgb: np.ndarray, fps: float, duration_sec: float = 
         d_luma = np.abs(gray_f[i] - gray_f[i - 1])
         pix_diff[i] = float(d_luma.mean() / 255.0)
         thr = max(6.0, 0.35 * float(min(luma_std[i], luma_std[i - 1])))
+        dc = np.abs(frames_rgb[i].astype(np.float32) - frames_rgb[i - 1].astype(np.float32)).max(axis=2)
+        color_changed[i] = float((dc > max(12.0, thr)).mean())
         if luma_std[i] < FLAT_STD or luma_std[i - 1] < FLAT_STD:
-            dc = np.abs(frames_rgb[i].astype(np.float32) - frames_rgb[i - 1].astype(np.float32)).max(axis=2)
             changed[i] = float((dc > thr).mean())
         else:
             changed[i] = float((d_luma > thr).mean())
@@ -331,6 +334,7 @@ def build_frame_track(frames_rgb: np.ndarray, fps: float, duration_sec: float = 
         luma=luma,
         luma_std=luma_std,
         thumbs=thumbs,
+        color_changed=color_changed,
     )
 
 
@@ -479,11 +483,12 @@ def detect_shots(
     radius = max(4, int(round(fps * 0.5)))
     base = _local_median(score, radius)
     chg = track.changed
+    c_chg = track.color_changed if track.color_changed is not None else chg
     chg_base = _local_median(chg, radius)
 
     boundaries: dict[int, tuple[str, float]] = {}
 
-    # 1. Hard cuts, frozen card swaps, and same-camera jump cuts.
+    # 1. Hard cuts, frozen card swaps, isoluminant color swaps, and same-camera jump cuts.
     for i in range(1, n):
         s = float(score[i])
         strong = s > cut_threshold and s > float(base[i]) * 2.5 + 0.06 and float(chg[i]) > 0.25
@@ -497,14 +502,21 @@ def detect_shots(
             and i >= 3
             and float(track.pix_diff[i - 3 : i].max()) < 1e-3
         )
+        color_swap = (
+            s > cut_threshold
+            and float(track.hist_dist[i]) > 0.65
+            and float(c_chg[i]) > 0.35
+            and s > float(base[i]) * 4.0 + 0.10
+        )
         jump = _is_jump_cut(track, i)
-        if strong or relative or still_swap or jump:
+        if strong or relative or still_swap or color_swap or jump:
             if _brief_flash(track, i) or _back_to_before(track.thumbs, i):
                 continue
-            same_take = jump and float(track.hist_dist[i]) < 0.4 and float(chg[i]) < 0.5
-            boundaries[i] = ("jump" if same_take else "cut", float(max(s, chg[i])))
+            same_take = jump and not color_swap and float(track.hist_dist[i]) < 0.4 and float(chg[i]) < 0.5
+            b_strength = float(max(s, c_chg[i] if color_swap else chg[i]))
+            boundaries[i] = ("jump" if same_take else "cut", b_strength)
 
-    # 2. Fades through black / white.
+    # 2. Fades through black / white (upgrade spurious cut/jump triggered on dip entry).
     lo_l = min(10.0, float(np.percentile(track.luma, 50)) * 0.35)
     extreme = (track.luma < lo_l) | (track.luma > 248.0)
     idx = 0
@@ -515,6 +527,21 @@ def detect_shots(
                 j += 1
             flat = float(track.luma_std[idx:j].min()) < 4.0
             if 0 < idx and j < n and (j - idx) <= fps * 2.5 and flat:
+                is_black_dip = float(track.luma[idx:j].mean()) < 128.0
+                ramp = max(2, int(round(fps * 0.35)))
+                for b in list(boundaries):
+                    if boundaries[b][0] not in {"cut", "jump"}:
+                        continue
+                    in_dip = (idx - 2) <= b <= j
+                    step = float(track.luma[b]) - float(track.luma[b - 1])
+                    moving_out = step >= -1.0 if is_black_dip else step <= 1.0
+                    moving_in = step <= 1.0 if is_black_dip else step >= -1.0
+                    in_fade_ramp = float(track.pix_diff[b]) < 0.18 and (
+                        (j < b <= j + ramp and moving_out)
+                        or (idx - ramp <= b < idx - 2 and moving_in)
+                    )
+                    if in_dip or in_fade_ramp:
+                        boundaries.pop(b)
                 if not any(abs(j - b) < radius for b in boundaries):
                     boundaries[j] = ("fade", 0.55)
             idx = j
@@ -874,4 +901,14 @@ def reverse_video_to_manifest(
         if not shots_path.exists():
             shots_path.write_text(generate_skeleton_shots_js(manifest), encoding="utf-8")
             result["shots_js"] = str(shots_path)
+        assets_dir = Path(__file__).with_name("assets")
+        studio_files: list[str] = []
+        for asset_name in ("studio.html", "amv_craft.js", "amv_recipes.js", "amv_3d.js"):
+            src_asset = assets_dir / asset_name
+            dst_asset = out_manifest.parent / asset_name
+            if src_asset.is_file() and not dst_asset.exists():
+                dst_asset.write_bytes(src_asset.read_bytes())
+                studio_files.append(str(dst_asset))
+        if studio_files:
+            result["studio_files"] = studio_files
     return result

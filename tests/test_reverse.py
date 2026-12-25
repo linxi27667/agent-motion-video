@@ -134,4 +134,46 @@ def test_reverse_detects_fade_through_black(tmp_path: Path) -> None:
     analysis = analyze_video(ref, sample_fps=20, min_shot_s=0.35, cut_threshold=0.25)
     assert len(analysis["shots"]) >= 3, analysis["shots"]
     transitions = {s["transition_in"] for s in analysis["shots"]}
-    assert "fade" in transitions or "cut" in transitions
+    assert "fade" in transitions, analysis["shots"]
+
+
+def test_reverse_isoluminant_color_cut_and_studio_scaffold(tmp_path: Path) -> None:
+    """Detect nearly isoluminant color cuts with textured overlays and emit runnable studio assets."""
+    exe = imageio_ffmpeg.get_ffmpeg_exe()
+    ref = tmp_path / "isoluminant.mp4"
+    # Both colors have very similar luma (~82-86), and the bright bars push luma_std above FLAT_STD (8.0).
+    cmd = [
+        exe,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x8c4a1d:s=320x180:r=20:d=1.2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x14635c:s=320x180:r=20:d=1.2",
+        "-filter_complex",
+        (
+            "[0:v]drawbox=x=20:y=20:w=280:h=16:color=white:t=fill[v0];"
+            "[1:v]drawbox=x=20:y=20:w=280:h=16:color=white:t=fill[v1];"
+            "[v0][v1]concat=n=2:v=1:a=0[outv]"
+        ),
+        "-map",
+        "[outv]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        str(ref),
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    out_manifest = tmp_path / "remake" / "manifest.json"
+    res = reverse_video_to_manifest(ref, out_manifest, write_shots=True, sample_fps=20)
+    assert res["shot_count"] == 2, res
+    proj = out_manifest.parent
+    for fname in ("studio.html", "amv_craft.js", "amv_recipes.js", "amv_3d.js", "shots.js"):
+        assert (proj / fname).is_file(), f"Missing emitted studio file: {fname}"
+    assert "studio_files" in res

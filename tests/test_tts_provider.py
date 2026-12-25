@@ -202,3 +202,58 @@ def test_offline_graceful_fallback_and_word_marks(tmp_path: Path) -> None:
     assert len(marks) >= 4
     assert marks[0][1] == 0.0
     assert all(marks[i][1] <= marks[i + 1][1] for i in range(len(marks) - 1))
+
+
+def test_voicebox_single_probe_speed_and_instructions_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ensure multi-scene tutorials probe Voicebox once per run and honor rate + instructions cache keys."""
+    from agent_motion_video import tts_provider
+
+    # 1) Offline: 3 scenes must trigger only 1 probe call, not 3.
+    probe_calls: list[str] = []
+    real_probe = tts_provider.probe_voicebox
+
+    def counting_probe(url=None, **kwargs):
+        probe_calls.append(str(url))
+        return real_probe(url, timeout_sec=0.1, include_voices=False)
+
+    monkeypatch.setattr(tts_provider, "probe_voicebox", counting_probe)
+    proj_off = tmp_path / "multi_off"
+    scaffold_studio(proj_off, "离线单次探测", "16:9", profile="tutorial")
+    m_off = proj_off / "manifest.json"
+    d_off = json.loads(m_off.read_text(encoding="utf-8"))
+    d_off["tts"]["voicebox"] = {"url": "http://127.0.0.1:1"}
+    d_off["scenes"] = [
+        {"key": f"s{i}", "clauses": [{"tts": f"第{i}幕", "sub": f"第{i}幕"}]} for i in (1, 2, 3)
+    ]
+    m_off.write_text(json.dumps(d_off, ensure_ascii=False), encoding="utf-8")
+    soundtrack(m_off, tmp_path / "out_off", tts_mode="voicebox", tts_fallback="silent", no_bgm=True)
+    assert len(probe_calls) == 1, f"Expected 1 Voicebox probe across 3 scenes, got {len(probe_calls)}"
+
+    # 2) Online: speed parsed from tts.rate (+10% -> 1.1) and instructions invalidate cache.
+    monkeypatch.setattr(tts_provider, "probe_voicebox", real_probe)
+    state = _MockVoiceboxState(_make_wav_bytes(duration_sec=1.3))
+    httpd, url = _start_mock_server(state)
+    try:
+        proj_on = tmp_path / "multi_on"
+        scaffold_studio(proj_on, "参数转发与缓存", "16:9", profile="tutorial")
+        m_on = proj_on / "manifest.json"
+        d_on = json.loads(m_on.read_text(encoding="utf-8"))
+        d_on["tts"] = {"voice": "zh-CN-YunxiNeural", "rate": "+10%", "voicebox": {"url": url, "instructions": "calm"}}
+        d_on["scenes"] = [{"key": "s1", "clauses": [{"tts": "第一句", "sub": "第一句"}]}]
+        m_on.write_text(json.dumps(d_on, ensure_ascii=False), encoding="utf-8")
+        soundtrack(m_on, tmp_path / "out_on1", tts_mode="voicebox", no_bgm=True)
+        assert len(state.speech_requests) == 1
+        assert state.speech_requests[0]["speed"] == pytest.approx(1.1)
+        assert state.speech_requests[0]["instructions"] == "calm"
+
+        # Changing instructions must miss cache and synthesize a fresh take.
+        d_on["tts"]["voicebox"]["instructions"] = "excited"
+        m_on.write_text(json.dumps(d_on, ensure_ascii=False), encoding="utf-8")
+        soundtrack(m_on, tmp_path / "out_on2", tts_mode="voicebox", no_bgm=True)
+        assert len(state.speech_requests) == 2
+        assert state.speech_requests[1]["instructions"] == "excited"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

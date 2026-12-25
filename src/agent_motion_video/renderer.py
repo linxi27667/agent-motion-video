@@ -566,12 +566,20 @@ def render_project(
             )
         else:
             # Step 1B: Legacy whole-scene TTS + beat-grid scene snapping
-            from .tts_provider import synthesize_with_provider
+            from .tts_provider import resolve_tts_backend, synthesize_with_provider
+
+            resolved_scene_tts = tts_mode
+            if tts_mode in {"voicebox", "auto"} and scenes:
+                resolved_scene_tts, _ = resolve_tts_backend(
+                    tts_mode,
+                    voicebox_url=effective_vb_url,
+                    fallback=tts_fallback,
+                )
 
             raw_clips: list[Path] = []
             speech_durs: list[float] = []
             for idx, sc in enumerate(scenes):
-                if tts_mode == "silent":
+                if resolved_scene_tts == "silent":
                     est_dur = sc.duration_sec or estimate_speaking_duration(
                         sc.narration, lead_in_sec=0.0, tail_pad_sec=0.0
                     )
@@ -581,11 +589,11 @@ def render_project(
                         sample_rate=sample_rate,
                     )
                     dur = max(0.4, est_dur)
-                elif tts_mode in {"edge", "voicebox", "auto"}:
+                elif resolved_scene_tts in {"edge", "voicebox"}:
                     clip, actual_backend = synthesize_with_provider(
                         text=sc.narration,
                         out_path=scratch / f"raw_{idx:02d}_{sc.key}.mp3",
-                        tts_mode=tts_mode,
+                        tts_mode=resolved_scene_tts,
                         voice=voice,
                         rate=rate,
                         auto_pace=True,
@@ -595,6 +603,7 @@ def render_project(
                         voicebox_instructions=effective_vb_instructions,
                         fallback=tts_fallback,
                         sample_rate=sample_rate,
+                        skip_probe=True,
                     )
                     dur = (
                         probe_media_duration(clip, ffmpeg_exe=ffmpeg_exe)

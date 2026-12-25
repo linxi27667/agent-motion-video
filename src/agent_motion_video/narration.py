@@ -479,6 +479,15 @@ def build_atomic_scene_timeline(
     all_pcm = bytearray()
     stage_plans: list[dict] = []
     cur_total_samples = 0
+    resolved_tts_mode = tts_mode
+    if tts_mode in {"voicebox", "auto"} and any(specs for _, specs, _ in scenes_clauses):
+        from .tts_provider import resolve_tts_backend
+
+        resolved_tts_mode, _ = resolve_tts_backend(
+            tts_mode,
+            voicebox_url=voicebox_url,
+            fallback=tts_fallback,
+        )
 
     for s_idx, (scene_key, clause_specs, min_scene_dur) in enumerate(scenes_clauses):
         st_start_samples = cur_total_samples
@@ -490,15 +499,15 @@ def build_atomic_scene_timeline(
             clause_specs = [AtomicClauseSpec(tts_text=scene_key, sub_html=scene_key)]
 
         for c_idx, spec in enumerate(clause_specs):
-            if tts_mode == "silent":
+            if resolved_tts_mode == "silent":
                 est_sec = max(
                     0.35,
                     estimate_speaking_duration(spec.tts_text, lead_in_sec=0.0, tail_pad_sec=0.0),
                 )
                 c_frames = max(1, int(round(est_sec * sample_rate)))
                 pcm_bytes = b"\x00\x00\x00\x00" * c_frames
-            elif tts_mode in {"edge", "voicebox", "auto"}:
-                if tts_mode == "edge":
+            elif resolved_tts_mode in {"edge", "voicebox"}:
+                if resolved_tts_mode == "edge":
                     mp3_path = work_dir / f"atomic_s{s_idx:02d}_c{c_idx:02d}.mp3"
                     synthesize_tts_mp3(
                         text=spec.tts_text,
@@ -515,7 +524,7 @@ def build_atomic_scene_timeline(
                     clip_path, actual_backend = synthesize_with_provider(
                         text=spec.tts_text,
                         out_path=base_clip,
-                        tts_mode=tts_mode,
+                        tts_mode=resolved_tts_mode,
                         voice=voice,
                         rate=rate,
                         auto_pace=False,
@@ -525,6 +534,7 @@ def build_atomic_scene_timeline(
                         voicebox_instructions=voicebox_instructions,
                         fallback=tts_fallback,
                         sample_rate=sample_rate,
+                        skip_probe=True,
                     )
                 if actual_backend == "silent":
                     est_sec = max(

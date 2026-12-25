@@ -268,13 +268,17 @@ def synthesize_with_provider(
     voicebox_instructions: str | None = None,
     fallback: str = "edge",
     sample_rate: int = DEFAULT_SAMPLE_RATE,
+    skip_probe: bool = False,
 ) -> tuple[Path, str]:
     """Synthesize speech using the resolved provider and return (audio_path, actual_backend)."""
-    backend, _ = resolve_tts_backend(
-        tts_mode,
-        voicebox_url=voicebox_url,
-        fallback=fallback,
-    )
+    if skip_probe and tts_mode in {"edge", "voicebox", "silent"}:
+        backend = tts_mode
+    else:
+        backend, _ = resolve_tts_backend(
+            tts_mode,
+            voicebox_url=voicebox_url,
+            fallback=fallback,
+        )
     if backend == "silent":
         est = max(0.35, estimate_speaking_duration(text, lead_in_sec=0.0, tail_pad_sec=0.0))
         target = out_path.with_suffix(".wav")

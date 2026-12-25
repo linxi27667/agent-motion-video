@@ -87,6 +87,8 @@ class ClipInfo:
     color_transfer: str = ""
     video_codec: str = ""
     audio_codec: str = ""
+    audio_sample_rate: int = 0
+    audio_channels: int = 0
 
     @property
     def is_portrait(self) -> bool:
@@ -204,6 +206,7 @@ def probe_clip_info(video_path: Path, ffmpeg_exe: str | None = None) -> ClipInfo
     fps = "30/1"
     has_audio = False
     color_transfer = video_codec = audio_codec = ""
+    audio_sample_rate = audio_channels = 0
 
     ffprobe = _resolve_ffprobe()
     if ffprobe:
@@ -244,6 +247,8 @@ def probe_clip_info(video_path: Path, ffmpeg_exe: str | None = None) -> ClipInfo
                 elif stype == "audio" and not has_audio:
                     has_audio = True
                     audio_codec = str(stream.get("codec_name") or "")
+                    audio_sample_rate = int(stream.get("sample_rate") or 0)
+                    audio_channels = int(stream.get("channels") or 0)
             return ClipInfo(
                 path=str(video_path.resolve()),
                 duration_sec=duration_sec,
@@ -255,6 +260,8 @@ def probe_clip_info(video_path: Path, ffmpeg_exe: str | None = None) -> ClipInfo
                 color_transfer=color_transfer,
                 video_codec=video_codec,
                 audio_codec=audio_codec,
+                audio_sample_rate=audio_sample_rate,
+                audio_channels=audio_channels,
             )
 
     # Pure ffmpeg fallback (always available via imageio-ffmpeg).
@@ -287,6 +294,13 @@ def probe_clip_info(video_path: Path, ffmpeg_exe: str | None = None) -> ClipInfo
     if a_match := _AUDIO_LINE_RE.search(stderr):
         has_audio = True
         audio_codec = a_match.group(1).strip().split()[0]
+        a_rest = a_match.group(2)
+        if hz_m := re.search(r"(\d{4,6})\s*Hz", a_rest):
+            audio_sample_rate = int(hz_m.group(1))
+        if "stereo" in a_rest.lower():
+            audio_channels = 2
+        elif "mono" in a_rest.lower():
+            audio_channels = 1
 
     return ClipInfo(
         path=str(video_path.resolve()),
@@ -299,6 +313,8 @@ def probe_clip_info(video_path: Path, ffmpeg_exe: str | None = None) -> ClipInfo
         color_transfer=color_transfer,
         video_codec=video_codec,
         audio_codec=audio_codec,
+        audio_sample_rate=audio_sample_rate,
+        audio_channels=audio_channels,
     )
 
 
@@ -639,7 +655,21 @@ def concat_clips(
 
     infos = [probe_clip_info(p, ffmpeg_exe=exe) for p in resolved]
     uniform_video = (
-        len({(i.width, i.height, _fps_float(i.fps), i.video_codec) for i in infos}) == 1
+        len(
+            {
+                (
+                    i.width,
+                    i.height,
+                    _fps_float(i.fps),
+                    i.video_codec,
+                    i.audio_codec,
+                    i.audio_sample_rate,
+                    i.audio_channels,
+                )
+                for i in infos
+            }
+        )
+        == 1
         and all(i.has_audio for i in infos)
     )
     wants_override = width is not None or height is not None or fps is not None
@@ -852,41 +882,44 @@ def align_audio_to_video(
         filter_complex = f"[0:a]{base_chain}[ba];[1:a]{ext_chain}[ea];[ba][ea]amix=inputs=2:duration=first:normalize=0[outa]"
 
     target_tmp = out_path.with_suffix(".prealign.mp4") if loudnorm else out_path
-    subprocess.run(
-        [
-            exe,
-            "-y",
-            "-i",
-            str(video_path),
-            "-i",
-            str(audio_path),
-            "-filter_complex",
-            filter_complex,
-            "-map",
-            "0:v:0",
-            "-map",
-            "[outa]",
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-ar",
-            str(sample_rate),
-            "-ac",
-            "2",
-            "-movflags",
-            "+faststart",
-            str(target_tmp),
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    if loudnorm:
-        apply_loudnorm_two_pass(target_tmp, out_path, sample_rate=sample_rate, ffmpeg_exe=exe)
-        target_tmp.unlink(missing_ok=True)
+    try:
+        subprocess.run(
+            [
+                exe,
+                "-y",
+                "-i",
+                str(video_path),
+                "-i",
+                str(audio_path),
+                "-filter_complex",
+                filter_complex,
+                "-map",
+                "0:v:0",
+                "-map",
+                "[outa]",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-ar",
+                str(sample_rate),
+                "-ac",
+                "2",
+                "-movflags",
+                "+faststart",
+                str(target_tmp),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        if loudnorm:
+            apply_loudnorm_two_pass(target_tmp, out_path, sample_rate=sample_rate, ffmpeg_exe=exe)
+    finally:
+        if loudnorm:
+            target_tmp.unlink(missing_ok=True)
     return {
         "video": str(video_path),
         "audio": str(audio_path),
@@ -991,10 +1024,13 @@ def composite_overlays(
         "+faststart",
         str(target_tmp),
     ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    if loudnorm:
-        apply_loudnorm_two_pass(target_tmp, out_path, ffmpeg_exe=exe)
-        target_tmp.unlink(missing_ok=True)
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if loudnorm:
+            apply_loudnorm_two_pass(target_tmp, out_path, ffmpeg_exe=exe)
+    finally:
+        if loudnorm:
+            target_tmp.unlink(missing_ok=True)
     return {
         "output": str(out_path),
         "overlay_count": len(overlays),

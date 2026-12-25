@@ -557,10 +557,110 @@ def audit_video_file(
 
         sampled_frames.append(stats)
 
+    # Lightweight stream-level A/V sync, audio peak (clipping), and black-interval diagnostics.
+    video_duration_sec: float | None = None
+    audio_duration_sec: float | None = None
+    av_sync_diff_sec: float | None = None
+    audio_mean_volume_db: float | None = None
+    audio_max_volume_db: float | None = None
+    black_intervals: list[dict] = []
+
+    import shutil
+
+    ffprobe_exe = shutil.which("ffprobe")
+    if ffprobe_exe and video_codec and audio_codec:
+        pr = subprocess.run(
+            [
+                ffprobe_exe,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,duration",
+                "-of",
+                "json",
+                str(video_path),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if pr.returncode == 0 and pr.stdout.strip():
+            try:
+                pdata = json.loads(pr.stdout)
+                for st in pdata.get("streams") or []:
+                    dur_val = st.get("duration")
+                    if dur_val is None or dur_val == "N/A":
+                        continue
+                    if st.get("codec_type") == "video" and video_duration_sec is None:
+                        video_duration_sec = round(float(dur_val), 4)
+                    elif st.get("codec_type") == "audio" and audio_duration_sec is None:
+                        audio_duration_sec = round(float(dur_val), 4)
+                if video_duration_sec is not None and audio_duration_sec is not None:
+                    av_sync_diff_sec = round(abs(video_duration_sec - audio_duration_sec), 4)
+                    if av_sync_diff_sec > 0.5:
+                        issues.append(
+                            f"A/V stream duration drift {av_sync_diff_sec:.3f}s "
+                            f"(video={video_duration_sec:.3f}s, audio={audio_duration_sec:.3f}s)"
+                        )
+            except (ValueError, TypeError):
+                pass
+
+    if audio_codec:
+        vd = subprocess.run(
+            [exe, "-hide_banner", "-nostats", "-i", str(video_path), "-af", "volumedetect", "-vn", "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if m_mean := re.search(r"mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", vd.stderr):
+            audio_mean_volume_db = float(m_mean.group(1))
+        if m_max := re.search(r"max_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", vd.stderr):
+            audio_max_volume_db = float(m_max.group(1))
+
+    if video_codec:
+        bd = subprocess.run(
+            [
+                exe,
+                "-hide_banner",
+                "-nostats",
+                "-i",
+                str(video_path),
+                "-vf",
+                "blackdetect=d=0.25:pix_th=0.05",
+                "-an",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        for bm in re.finditer(
+            r"black_start:(\d+(?:\.\d+)?)\s+black_end:(\d+(?:\.\d+)?)\s+black_duration:(\d+(?:\.\d+)?)",
+            bd.stderr,
+        ):
+            black_intervals.append(
+                {
+                    "start_sec": float(bm.group(1)),
+                    "end_sec": float(bm.group(2)),
+                    "duration_sec": float(bm.group(3)),
+                }
+            )
+
     return {
         "file": str(video_path),
         "size_bytes": video_path.stat().st_size,
         "duration_sec": round(duration_sec, 3),
+        "video_duration_sec": video_duration_sec,
+        "audio_duration_sec": audio_duration_sec,
+        "av_sync_diff_sec": av_sync_diff_sec,
         "video_codec": video_codec,
         "pix_fmt": pix_fmt,
         "width": width,
@@ -568,6 +668,9 @@ def audit_video_file(
         "fps": fps,
         "audio_codec": audio_codec,
         "audio_sample_rate": audio_hz,
+        "audio_mean_volume_db": audio_mean_volume_db,
+        "audio_max_volume_db": audio_max_volume_db,
+        "black_intervals": black_intervals,
         "sampled_frames": sampled_frames,
         "passed": len(issues) == 0,
         "issues": issues,

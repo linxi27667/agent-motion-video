@@ -157,6 +157,7 @@ def _scene_audio(
     tts_mode="edge",
     voicebox_url=None,
     tts_fallback="edge",
+    skip_probe=False,
 ):
     if silent:
         lengths = [
@@ -172,36 +173,62 @@ def _scene_audio(
         audio, marks = project / rec["file"], json.loads((project / rec["marks"]).read_text("utf-8-sig"))
     elif tts_mode in ("voicebox", "auto"):
         from .narration import probe_media_duration
-        from .tts_provider import estimate_word_marks, resolve_tts_backend, synthesize_voicebox_audio
+        from .tts_provider import (
+            _parse_rate_multiplier,
+            estimate_word_marks,
+            resolve_tts_backend,
+            synthesize_voicebox_audio,
+        )
 
         vb_cfg = tts.get("voicebox") or {}
         eff_url = voicebox_url or vb_cfg.get("url")
-        backend, _ = resolve_tts_backend(tts_mode, voicebox_url=eff_url, fallback=tts_fallback)
+        if skip_probe:
+            backend = tts_mode
+        else:
+            backend, _ = resolve_tts_backend(tts_mode, voicebox_url=eff_url, fallback=tts_fallback)
         if backend == "silent":
             return _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, True)
         if backend == "voicebox":
             text = "".join(c["tts"] for c in scene["clauses"])
             vb_voice = vb_cfg.get("voice", "")
             vb_model = vb_cfg.get("model", "tts-1")
+            vb_instructions = vb_cfg.get("instructions")
+            vb_speed = _parse_rate_multiplier(rate)
             cache = project / ".amv_cache" / "paragraph_voicebox"
             cache.mkdir(parents=True, exist_ok=True)
-            key = hashlib.sha256(json.dumps([eff_url, vb_voice, vb_model, rate, text]).encode()).hexdigest()
+            key = hashlib.sha256(
+                json.dumps([eff_url, vb_voice, vb_model, rate, vb_instructions or "", text]).encode()
+            ).hexdigest()
             audio = cache / f"{key}.wav"
             meta = cache / f"{key}.json"
             if not (audio.exists() and audio.stat().st_size and meta.exists()):
-                synthesize_voicebox_audio(
-                    text,
-                    audio,
-                    base_url=eff_url,
-                    voice=vb_voice,
-                    model=vb_model,
-                    instructions=vb_cfg.get("instructions"),
-                    response_format="wav",
-                    auto_pace=False,
-                )
-                dur = probe_media_duration(audio, ffmpeg_exe=ffmpeg)
-                marks = estimate_word_marks(text, dur)
-                meta.write_text(json.dumps(marks, ensure_ascii=False), "utf-8")
+                try:
+                    synthesize_voicebox_audio(
+                        text,
+                        audio,
+                        base_url=eff_url,
+                        voice=vb_voice,
+                        model=vb_model,
+                        speed=vb_speed,
+                        instructions=vb_instructions,
+                        response_format="wav",
+                        auto_pace=False,
+                    )
+                    dur = probe_media_duration(audio, ffmpeg_exe=ffmpeg)
+                    marks = estimate_word_marks(text, dur)
+                    meta.write_text(json.dumps(marks, ensure_ascii=False), "utf-8")
+                except Exception as exc:
+                    if tts_fallback == "none":
+                        raise
+                    import sys
+
+                    print(
+                        f"[amv] Voicebox synthesis failed ({exc}); falling back to '{tts_fallback}'.",
+                        file=sys.stderr,
+                    )
+                    if tts_fallback == "silent":
+                        return _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, True)
+                    audio, marks = _take(scene, project, voice, rate)
             else:
                 marks = json.loads(meta.read_text("utf-8"))
         else:
@@ -261,6 +288,14 @@ def build_paragraphs(
     plans = []
     frame = RATE // fps
     start = 0
+    tts_cfg = manifest.get("tts", {})
+    effective_tts_mode = tts_mode
+    if tts_mode in ("voicebox", "auto") and any(not s.get("recording") for s in manifest["scenes"]):
+        from .tts_provider import resolve_tts_backend
+
+        vb_cfg = tts_cfg.get("voicebox") or {}
+        eff_url = voicebox_url or vb_cfg.get("url")
+        effective_tts_mode, _ = resolve_tts_backend(tts_mode, voicebox_url=eff_url, fallback=tts_fallback)
     with wave.open(str(wav_path), "wb") as wav:
         wav.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
         for i, scene in enumerate(manifest["scenes"]):
@@ -272,14 +307,15 @@ def build_paragraphs(
                 scene,
                 project,
                 ffmpeg,
-                manifest.get("tts", {}),
+                tts_cfg,
                 speed,
                 fps,
                 lead,
-                tts_mode == "silent",
-                tts_mode=tts_mode,
+                effective_tts_mode == "silent",
+                tts_mode=effective_tts_mode,
                 voicebox_url=voicebox_url,
                 tts_fallback=tts_fallback,
+                skip_probe=True,
             )
             n = max(
                 lead + math.ceil(len(audio) / frame) + tail,

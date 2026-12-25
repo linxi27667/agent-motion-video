@@ -193,17 +193,19 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
 1. **实拍素材 + 代码动效混排（源自 `video-use`，MIT）**
    ```powershell
    uv run amv footage probe --input raw.mp4
-   uv run amv footage trim --input raw.mp4 --out seg1.mp4 --start 2.0 --end 8.5 --speed 1.25 --grade auto
-   uv run amv footage compose --base seg1.mp4 --overlay title.mp4 --out mixed.mp4 --start 1.0 --subtitles captions.srt --loudnorm
+   uv run amv footage trim --input raw.mp4 --out seg1.mp4 --start 2.0 --end 8.5 --speed 1.25 --grade auto --width 1920 --height 1080 --fps 30
+   uv run amv footage concat --inputs seg1.mp4 broll.mp4 --out joined.mp4 --width 1920 --height 1080 --fps 30
+   uv run amv footage compose --base joined.mp4 --overlay title.mp4 --out mixed.mp4 --start 1.0 --subtitles captions.srt --loudnorm
    uv run amv footage render-edl --edl edl.json --out final.mp4
    ```
-   支持旋转感知、HDR 探测、无音轨自动补立体声静音、混合分辨率自动归一化拼接、`signalstats` 自动调色（`subtle` / `neutral_punch` / `warm_cinematic` / `auto`）、PTS 偏移叠加与字幕置顶烧录。
+   支持旋转感知、HDR 探测、无音轨自动补立体声静音、混合分辨率/采样率自动归一化拼接、`signalstats` 自动调色（`subtle` / `neutral_punch` / `warm_cinematic` / `auto`）、PTS 偏移叠加与 UTF-8 中英文字幕置顶烧录。
 
 2. **参考视频逐镜头逆向拆解（源自 `rea-video`，Apache-2.0）**
    ```powershell
    uv run amv reverse --video ref.mp4 --out ./remake/manifest.json --breakdown-out ./remake/breakdown.json --write-shots
+   uv run amv styleframes --manifest ./remake/manifest.json --out ./remake/style.jpg --samples-per-scene 2
    ```
-   纯 `imageio-ffmpeg + numpy`（零 OpenCV 依赖）识别硬切、跳切、黑/白淡入淡出、叠化、擦除与闪白，并扫描容器元数据签名与 GB 45438-2025 隐式 AIGC 标识，直接产出通过 `validate_studio()` 校验的可编辑骨架，并为每镜推荐匹配的 `AMVRecipes` 配方。
+   纯 `imageio-ffmpeg + numpy`（零 OpenCV 依赖）识别硬切、跳切、等亮度换色切点（isoluminant color swap）、黑/白淡入淡出（自动消除渐变斜坡误报）、叠化、擦除与闪白，并扫描容器元数据签名与 GB 45438-2025 隐式 AIGC 标识。启用 `--write-shots` 时同步补齐 `studio.html` / `amv_craft.js` / `amv_recipes.js` / `amv_3d.js`，拆解完即可直接预览与审图。
 
 3. **16 套电影级 Canvas 2D 镜头配方库（源自 `video-shotcraft`，Apache-2.0）**
    ```powershell
@@ -211,14 +213,31 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
    uv run amv recipes show scanline_annotate_focus
    uv run amv recipes arc --duration 45 --fps 30
    ```
-   `stage.py` 自动注入 `window.AMVRecipes`（新工作室也会随项目拷贝 `amv_recipes.js`），包含 `letterspace_materialize`、`paper_title_card`、`crash_zoom_punch`、`spotlight_hero_card`、`scanline_annotate_focus`、`spotlight_sweep_reveal`、`impact_hit_feedback`、`marker_underline_title`、`type_and_filter`、`deck_deal_flyin`、`product_card_assemble`、`before_after_slider`、`oscilloscope_stream`、`axis_rescale_shock`、`gauge_needle_selftest` 与 `circle_match_iris`。
+   `studio.html` 与 `stage.py` 双重加载 `window.AMVRecipes`（新工作室与逆向工程均自带 `amv_recipes.js`，双击离线预览同样可用），且标题/下划线配方自动适配明暗背景色。包含 `letterspace_materialize`、`paper_title_card`、`crash_zoom_punch`、`spotlight_hero_card`、`scanline_annotate_focus`、`spotlight_sweep_reveal`、`impact_hit_feedback`、`marker_underline_title`、`type_and_filter`、`deck_deal_flyin`、`product_card_assemble`、`before_after_slider`、`oscilloscope_stream`、`axis_rescale_shock`、`gauge_needle_selftest` 与 `circle_match_iris`。
 
 4. **可插拔本地 Voicebox TTS 适配（源自 `voicebox`，MIT）**
    ```powershell
    uv run amv tts probe
+   uv run amv soundtrack --manifest ./lesson/manifest.json --out-dir ./lesson/listen --tts-mode auto --tts-fallback silent
    uv run amv render --manifest ./lesson/manifest.json --out ./lesson/final.mp4 --tts-mode auto --tts-fallback edge
    ```
-   默认探测 `http://127.0.0.1:17493`（可通过 `AMV_VOICEBOX_URL` 或 `--voicebox-url` 或 `manifest.tts.voicebox` 覆盖），兼容 OpenAI 协议 `POST /v1/audio/speech`；未部署或离线时按 `--tts-fallback` 自动优雅回退，不中断渲染。
+   默认探测 `http://127.0.0.1:17493`（可通过 `AMV_VOICEBOX_URL` 或 `--voicebox-url` 或 `manifest.tts.voicebox` 覆盖），兼容 OpenAI 协议 `POST /v1/audio/speech`（完整透传 `speed` 与 `instructions` 缓存键）。每次运行仅探测一次服务健康度，未部署或离线时按 `--tts-fallback` 秒级优雅回退，不中断渲染。
+
+5. **端到端最小验收清单（Wave 2 实测）**
+   ```powershell
+   uv run amv reverse --video ref.mp4 --out ./remake/manifest.json --write-shots
+   uv run amv styleframes --manifest ./remake/manifest.json --out ./remake/style.jpg --samples-per-scene 2
+   uv run amv audit --manifest ./remake/manifest.json --check-layout --check-motion
+   uv run amv soundtrack --manifest ./lesson/manifest.json --out-dir ./lesson/listen --tts-mode auto --tts-fallback silent
+   uv run amv render --manifest ./lesson/manifest.json --out ./lesson/final.mp4 --voice-only-out ./lesson/dry.mp4 --tts-mode auto --tts-fallback silent --capture png --workers 2
+   uv run amv contact-sheet --video ./lesson/final.mp4 --out ./lesson/frames.jpg --cols 4 --rows 2
+   uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-height 1080 --samples 6
+   ```
+   `amv audit --video` 除分辨率、编码、帧率与抽样帧检测外，同步输出 `video_duration_sec` / `audio_duration_sec` / `av_sync_diff_sec`、`audio_mean_volume_db` / `audio_max_volume_db` 与 `black_intervals`（黑帧区间）供一键验收。
+
+### v1.2 融合能力发布说明（Wave 1 + Wave 2）
+- 新增实拍剪辑原语 (`footage.py`)、零 OpenCV 逐镜头逆向拆解 (`reverse.py`)、16 套 Canvas 2D 镜头配方 (`recipes.py` + `amv_recipes.js`) 与可插拔本地 Voicebox TTS 适配 (`tts_provider.py`)。
+- Wave 2 端到端实战修复：等亮度换色硬切检测、黑场渐变斜坡误标 `cut` 修正、`reverse --write-shots` 补齐运行时文件、`paragraph`/`narration`/`renderer` 单次健康探测与 `speed`/`instructions` 转发、`concat_clips` 音频采样率/声道一致性检查、`paper_title_card`/`marker_underline_title` 深色背景对比度自适应、`letterspace_materialize` 首帧可视与动效达标、`studio.html` 原生加载 `amv_recipes.js`，以及 `audit_video_file` 音视频同步/音量峰值/黑帧诊断。
 
 详见第三方协议与来源说明：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 

@@ -199,6 +199,60 @@
         id,
       );
     }
+    // Flat 1x1 planar quad from origin p0 spanning edge vectors u and v.
+    quad(p0, u, v, color, material = "paint", id = 0, flip = false) {
+      return this.grid(
+        1,
+        1,
+        (a, b) => [
+          p0[0] + u[0] * a + v[0] * b,
+          p0[1] + u[1] * a + v[1] * b,
+          p0[2] + u[2] * a + v[2] * b,
+        ],
+        color,
+        material,
+        id,
+        flip,
+      );
+    }
+    // Axis-aligned 6-face box centered at `center` with scalar or [sx, sy, sz] size.
+    box(center, size, color, material = "paint", id = 0) {
+      const [sx, sy, sz] = typeof size === "number" ? [size, size, size] : size;
+      const hx = sx / 2,
+        hy = sy / 2,
+        hz = sz / 2;
+      const [cx, cy, cz] = center;
+      const x0 = cx - hx,
+        y0 = cy - hy,
+        z0 = cz - hz;
+      // +Y top, -Y bottom, +Z front, -Z back, +X right, -X left (outward normals)
+      this.quad([x0, y0 + sy, z0], [0, 0, sz], [sx, 0, 0], color, material, id);
+      this.quad([x0, y0, z0], [sx, 0, 0], [0, 0, sz], color, material, id);
+      this.quad([x0, y0, z0 + sz], [sx, 0, 0], [0, sy, 0], color, material, id);
+      this.quad([x0, y0, z0], [0, sy, 0], [sx, 0, 0], color, material, id);
+      this.quad([x0 + sx, y0, z0], [0, sy, 0], [0, 0, sz], color, material, id);
+      this.quad([x0, y0, z0], [0, 0, sz], [0, sy, 0], color, material, id);
+      return this;
+    }
+    // Flat circular disc centered at `center`, perpendicular to `axis`.
+    disc(center, radius, color, material = "paint", id = 0, { axis = [0, 1, 0], segments = 16 } = {}) {
+      const n = unit(axis);
+      const ref = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const u = unit(cross(ref, n));
+      const v = cross(n, u);
+      const segs = Math.max(3, Math.round(segments));
+      const base = this.vertices.length / 15;
+      this.vertex(center, n, color, [0.5, 0.5], material, id);
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * TAU;
+        const ca = cos(a),
+          sa = sin(a);
+        const p = add(center, add(mul(u, ca * radius), mul(v, sa * radius)));
+        this.vertex(p, n, color, [0.5 + 0.5 * ca, 0.5 + 0.5 * sa], material, id);
+      }
+      for (let i = 0; i < segs; i++) this.indices.push(base, base + 1 + i, base + 2 + i);
+      return this;
+    }
     // Static Wavefront OBJ positions, optional UV/normals/MTL material map, polygon fans, relative indices.
     obj(text, { material = "paint", color = 0xcccccc, materials = null, id = 0, scale = 1, offset = [0, 0, 0] } = {}) {
       const pos = [],
@@ -369,8 +423,30 @@ void main(){
  c=mix(haze,c,exp(-density*length(eye-vPosition)))*exposure;
  frag=vec4(sqrt(clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.)),1.);
 }`;
-  function stage(canvas, models, { vertex = standardVertex, fragment = standardFragment } = {}) {
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, preserveDrawingBuffer: true });
+  // Project a 3D world point to 2D canvas pixel coords matching `standardVertex`.
+  function project(cam, point, width, height) {
+    const q = sub(point, cam.eye);
+    const z = q[0] * cam.front[0] + q[1] * cam.front[1] + q[2] * cam.front[2];
+    const aspect = width / max(1, height);
+    const rx = q[0] * cam.right[0] + q[1] * cam.right[1] + q[2] * cam.right[2];
+    const uy = q[0] * cam.up[0] + q[1] * cam.up[1] + q[2] * cam.up[2];
+    const invZ = z > 1e-5 ? 1 / z : 1 / 1e-5;
+    const ndcX = ((rx * cam.focal) / aspect) * invZ;
+    const ndcY = uy * cam.focal * invZ;
+    return {
+      x: (ndcX * 0.5 + 0.5) * width,
+      y: (0.5 - ndcY * 0.5) * height,
+      depth: z,
+      visible: z > 0.04,
+    };
+  }
+
+  function stage(canvas, models, { vertex = standardVertex, fragment = standardFragment, alpha = false } = {}) {
+    const gl = canvas.getContext("webgl2", {
+      alpha: Boolean(alpha),
+      antialias: true,
+      preserveDrawingBuffer: true,
+    });
     if (!gl) throw Error("AMV3D.stage requires WebGL2");
     const bind = program(gl, vertex, fragment);
     const entries = Object.entries(models).map(([k, m]) => [k, m.upload(gl)]);
@@ -389,7 +465,9 @@ void main(){
       };
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.enable(gl.DEPTH_TEST);
-      gl.clearColor(...(lighting.background || [0.035, 0.052, 0.076]), 1);
+      const bg = lighting.background || [0.035, 0.052, 0.076];
+      const bgAlpha = lighting.backgroundAlpha ?? (alpha ? 0 : 1);
+      gl.clearColor(bg[0], bg[1], bg[2], bgAlpha);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       for (const [name, buffer] of entries) {
         const pose = actors[name];
@@ -412,6 +490,7 @@ void main(){
     standardVertex,
     standardFragment,
     camera,
+    project,
     spline,
     spring,
     chain,

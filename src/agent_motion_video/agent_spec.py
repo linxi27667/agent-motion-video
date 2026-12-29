@@ -36,6 +36,60 @@ def creative_tools(aspect: str) -> dict:
     }
 
 
+def build_open_director_spec(topic: str = "", aspect: str = "16:9") -> dict:
+    """Zero-template Open Director contract: pure stage, clock, 3D projection, mixing, probe, and gates."""
+    return {
+        "engine": "agent-motion-video",
+        "version": __version__,
+        "profile": "open",
+        "sync_mode": "timeline",
+        "topic": topic or None,
+        "aspect": aspect,
+        "charter": "docs/AGENT_DIRECTOR_CHARTER.md",
+        "create": f'amv author --dir film --title "Title" --aspect {aspect}',
+        "principles": [
+            "You own 100% of art direction, composition, palette, motion, camera, pacing, and audio.",
+            "Write freeform Canvas 2D, AMV3D.stage(glCanvas, ...) with custom GLSL, or raw WebGL2 directly.",
+            "Mix visual-only scenes (duration_sec only), spoken scenes (clauses), silent-sub scenes (sub: ''), and custom SFX freely.",
+        ],
+        "frame_arguments": {
+            "graphics": ["ctx", "canvas", "glCanvas", "width", "height", "assets", "figures", "videoFrames", "transparentBase"],
+            "timing": ["t", "timeSec", "durationSec", "globalSec", "totalSec", "frame", "globalFrame", "fps", "cuts", "cueIndex", "cueProgress", "cueElapsed", "progress"],
+            "optional_on_demand": ["shader (lazy AMVCraft WebGL2)", "craft", "recipes", "launch"],
+        },
+        "timeline_manifest": {
+            "chrome": "{ progress_bar: false, footer: false }",
+            "subtitle": "false | { enabled, theme, style, bottom, max_width, font_size, highlight_color }",
+            "tts": "{ voice, rate: '+0%', tighten_pauses: false, voice_eq: false }",
+            "bgm": "{ enabled, file, gain, start_sec, vocal_pocket_eq, outro_fade_sec: 0.0, ducking: { enabled, depth_db, attack_ms, release_ms } }",
+            "audio": "{ voice_gain: 1.0, limiter: 'transparent' | 'soft_clip' | 'none' }",
+            "sfx": "[{ file | accent, scene, clause?, at_sec?, offset_sec?, gain?, pan?: -1..1, duck?: false }]",
+            "scene_audit": "{ allow_offscreen_text?: bool, allow_subtitle_overlap?: bool, allow_hold?: bool }",
+            "scene_video": "{ file, trim: [start, end], speed, fit, crop, loop, audio_gain }",
+            "scene_transition": "cut | crossfade | zoom_through | { type: 'wipe', direction, duration_sec }",
+        },
+        "amv3d_primitives": [
+            "new AMV3D.Mesh(): grid, sphere, tube, ring, quad, box, disc, obj, upload",
+            "AMV3D.camera(eye, target, { mm, gate, roll, focus, aperture })",
+            "AMV3D.project(cam, [x, y, z], width, height) -> { x, y, depth, visible }",
+            "AMV3D.stage(glCanvas, models, { vertex, fragment, alpha })",
+            "AMV3D.spline / spring / follow / chain",
+        ],
+        "workflow": [
+            "amv author --dir film --title 'Title'",
+            "amv timeline --manifest film/manifest.json --out film/timeline.json --tts-mode silent",
+            "amv probe --manifest film/manifest.json --scene opening --samples 4 --out film/probe_open.jpg",
+            "amv probe --manifest film/manifest.json --frames 'opening:0:0.5,main:1:0.8' --out film/probe_grid.jpg",
+            "amv render --manifest film/manifest.json --scene opening --out film/opening.mp4 --tts-mode silent",
+            "amv soundtrack --manifest film/manifest.json --out-dir film/listen --tts-mode edge",
+            "amv audit --manifest film/manifest.json --check-layout --check-motion",
+            "amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png",
+            "amv audit --video film/final.mp4",
+        ],
+        "legacy_note": "Legacy templates/palettes/AMVKit are demoted and opt-in only via `--theme`, `--palette`, `--profile tutorial|launch`, or `--legacy-amvkit`.",
+    }
+
+
 def build_agent_authoring_spec(
     theme: str = "cinema",
     palette: str = "auto",
@@ -43,8 +97,13 @@ def build_agent_authoring_spec(
     aspect: str = "16:9",
     mode: str | None = None,
     blank: bool = False,
+    open_director: bool = False,
 ) -> dict:
-    """Return structured JSON specification & autonomous creative brief for LLM/Subagent authoring."""
+    """Return structured JSON specification for LLM/Subagent authoring."""
+    if open_director and mode is None and not blank:
+        if aspect not in SUPPORTED_ASPECTS:
+            raise ValueError(f"Unsupported aspect '{aspect}'. Choose from {SUPPORTED_ASPECTS}.")
+        return build_open_director_spec(topic=topic, aspect=aspect)
     if theme not in SUPPORTED_THEMES:
         raise ValueError(f"Unsupported theme '{theme}'. Choose from {SUPPORTED_THEMES}.")
     if aspect not in SUPPORTED_ASPECTS:

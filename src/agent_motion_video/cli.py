@@ -14,6 +14,7 @@ from .audit import (
     audit_html_layout_headless,
     audit_video_file,
     generate_contact_sheet,
+    probe_frames,
     render_styleframes,
 )
 from .authoring import SUPPORTED_LOOKS, scaffold_studio
@@ -164,9 +165,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_render.add_argument(
         "--sync-mode",
-        choices=["atomic", "scene", "fixed"],
+        choices=["atomic", "scene", "timeline", "fixed"],
         default=None,
-        help="Choose clause, scene or fixed timing. Fixed timing requires a fixed manifest.",
+        help="Choose clause, scene, timeline or fixed timing.",
+    )
+    p_render.add_argument(
+        "--scene",
+        default=None,
+        help="Optional single scene key to render quickly with its exact sliced audio window.",
     )
     p_render.add_argument("--quality", choices=["draft", "fine"], help="Override the export quality for this run.")
     p_render.add_argument(
@@ -232,6 +238,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         help="Optional minimum camera zoom span (or >=40px focus pan) per scene to enforce K.cueCamera choreography.",
     )
+    p_audit.add_argument(
+        "--strict-html",
+        action="store_true",
+        help="Fail on HTML CSS aesthetic regex checks even in open/timeline mode.",
+    )
+    p_audit.add_argument(
+        "--strict-motion",
+        action="store_true",
+        help="Fail on low-motion holds even in open/timeline mode.",
+    )
     p_audit.add_argument("--samples", default=4, type=int, help="Number of frames to sample across video.")
     p_audit.add_argument(
         "--expected-width", default=1920, type=int, help="Expected frame width (0 to skip)."
@@ -250,21 +266,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_cs.add_argument("--rows", default=4, type=int, help="Grid rows (default 4).")
     p_cs.add_argument("--tile-width", default=480, type=int, help="Per-cell thumbnail width in px (default 480).")
 
-    # 9. spec (LLM / Subagent authoring contract + optional topic creative brief)
+    # 9. spec (Open Director contract by default; legacy AMVKit contract when explicitly requested)
     p_spec = sub.add_parser(
-        "spec", help="Output machine-verified AMVKit v0.7 contract & autonomous scene direction for LLM/Subagent authoring."
+        "spec", help="Output Open Director contract by default, or legacy AMVKit contract with --theme/--palette/--legacy-amvkit."
     )
     spec_source = p_spec.add_mutually_exclusive_group()
     spec_source.add_argument("--mode", choices=tuple(MODE_GUIDES))
     spec_source.add_argument("--blank", action="store_true", help="Film interfaces without reference scenes or preset direction.")
-    p_spec.add_argument("--theme", choices=list(SUPPORTED_THEMES), default="cinema", help="Target theme.")
+    p_spec.add_argument("--legacy-amvkit", action="store_true", help="Output legacy v0.7 AMVKit/palette/archetype specification.")
+    p_spec.add_argument("--theme", choices=list(SUPPORTED_THEMES), default=None, help="Optional legacy theme.")
     p_spec.add_argument(
         "--palette",
         choices=["auto", *SUPPORTED_PALETTES],
-        default="auto",
-        help="Target palette ('auto' selects dynamically from --topic, never hardcoded to warm-white).",
+        default=None,
+        help="Optional legacy palette.",
     )
-    p_spec.add_argument("--topic", default="", help="Optional video topic/title for tailored palette & narrative archetype selection.")
+    p_spec.add_argument("--topic", default="", help="Optional video topic/title.")
     p_spec.add_argument("--aspect", choices=list(SUPPORTED_ASPECTS), default="16:9", help="Aspect ratio.")
 
     # 10. director-brief (Autonomous Screenwriter & Visual Mood Director)
@@ -286,8 +303,30 @@ def build_parser() -> argparse.ArgumentParser:
     gallery.add_argument("--example", choices=["ocean"])
     gallery.add_argument("--out", required=True, type=Path)
     sub.add_parser("modes", help="List film modes.")
-    p_author.add_argument("--profile", choices=["classic", "tutorial", "launch"], default="classic",
-                          help="Studio profile: 'launch' (full-bleed keynote + real video + transitions), 'tutorial' (word-timed diagram lessons), or 'classic'.")
+    p_author.add_argument("--profile", choices=["open", "classic", "tutorial", "launch"], default=None,
+                          help="Studio profile: default 'open' (zero-template hybrid timeline), 'launch', 'tutorial', or 'classic'.")
+    p_timeline = sub.add_parser(
+        "timeline", help="Resolve exact frame windows, durations, and cut timestamps without launching a browser."
+    )
+    p_timeline.add_argument("--manifest", required=True, type=Path)
+    p_timeline.add_argument("--out", default=None, type=Path, help="Optional path to write timeline.json.")
+    p_timeline.add_argument("--tts-mode", choices=["edge", "voicebox", "auto", "silent"], default="silent")
+    p_timeline.add_argument("--voicebox-url", default=None)
+    p_timeline.add_argument("--tts-fallback", choices=["edge", "silent", "none"], default="silent")
+
+    p_probe = sub.add_parser(
+        "probe", help="Render targeted frames by scene:cue:cp, single scene, or film timestamps for rapid visual review."
+    )
+    p_probe.add_argument("--manifest", required=True, type=Path)
+    p_probe.add_argument("--out", required=True, type=Path, help="Output folder (for PNGs) or grid image path (.jpg/.png).")
+    p_probe.add_argument("--frames", default=None, help="Comma list: scene:cue:cp[:t],...")
+    p_probe.add_argument("--scene", default=None, help="Sample evenly within a single scene key.")
+    p_probe.add_argument("--samples", default=3, type=int, help="Number of samples when using --scene (default 3).")
+    p_probe.add_argument("--at", default=None, help="Comma list of film timestamps in seconds.")
+    p_probe.add_argument("--grid", default=None, type=Path, help="Optional combined contact-grid image output.")
+    p_probe.add_argument("--timeline", default=None, type=Path, help="Optional timeline.json for exact --at mapping.")
+    p_probe.add_argument("--tile-width", default=960, type=int)
+    p_probe.add_argument("--no-label", action="store_true", help="Do not stamp scene/time badges onto grid cells.")
     p_audio = sub.add_parser("soundtrack", help="Preview a tutorial mix, dry voice, SRT and frame timeline.")
     p_audio.add_argument("--manifest", required=True, type=Path)
     p_audio.add_argument("--out-dir", required=True, type=Path)
@@ -475,10 +514,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "author":
         try:
+            if (
+                args.profile is None
+                and args.mode is None
+                and not args.blank
+                and args.example is None
+                and args.look is None
+            ):
+                eff_profile = "open"
+            else:
+                eff_profile = args.profile or "classic"
             aspect = args.aspect or (
-                "16:9" if args.mode or args.blank or args.example or args.profile == "launch" else "9:16"
+                "16:9" if args.mode or args.blank or args.example or eff_profile in ("open", "launch") else "9:16"
             )
-            result = scaffold_studio(args.dir, args.title, aspect, look=args.look, profile=args.profile, mode=args.mode,
+            result = scaffold_studio(args.dir, args.title, aspect, look=args.look, profile=eff_profile, mode=args.mode,
                                      blank=args.blank, example=args.example)
         except ValueError as exc:
             parser.error(str(exc))
@@ -486,6 +535,90 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"Studio files already exist. Choose a new directory: {exc.filename}")
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "timeline":
+        import tempfile
+
+        from .authoring import validate_studio
+        from .paragraph import build_paragraphs
+        from .renderer import plan_fixed_timeline
+
+        m_path = args.manifest.resolve()
+        manifest = json.loads(m_path.read_text(encoding="utf-8"))
+        validate_studio(manifest)
+        fps = int(manifest.get("fps", 30))
+        sm = manifest.get("sync_mode", "timeline")
+        if sm in ("paragraph", "timeline"):
+            default_speed = 1.0 if sm == "timeline" else 1.055
+            speed = float(manifest.get("render", {}).get("speed", default_speed))
+            with tempfile.TemporaryDirectory(prefix="amv_tl_") as td:
+                import imageio_ffmpeg
+
+                plans = build_paragraphs(
+                    manifest,
+                    m_path.parent,
+                    Path(td) / "voice.wav",
+                    ffmpeg=imageio_ffmpeg.get_ffmpeg_exe(),
+                    fps=fps,
+                    speed=speed,
+                    tts_mode=args.tts_mode,
+                    voicebox_url=args.voicebox_url,
+                    tts_fallback=args.tts_fallback,
+                )
+        elif sm == "fixed":
+            plans, _ = plan_fixed_timeline(
+                [(s["key"], s["duration_sec"], s.get("subtitles") or []) for s in manifest["scenes"]], fps
+            )
+        else:
+            from .narration import estimate_speaking_duration, normalize_scene_clauses
+
+            plans = []
+            cursor_f = 0
+            for idx, sc in enumerate(manifest["scenes"]):
+                cl = normalize_scene_clauses(sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses"))
+                dur = float(sc.get("duration_sec") or sum(estimate_speaking_duration(c.tts, 0, 0) for c in cl) or 2.0)
+                nf = max(1, round(dur * fps))
+                step = (nf / fps) / max(1, len(cl))
+                plans.append(
+                    {
+                        "stage_idx": idx,
+                        "scene_key": sc["key"],
+                        "start_frame": cursor_f,
+                        "start_sec": round(cursor_f / fps, 6),
+                        "n_frames": nf,
+                        "stage_sec": nf / fps,
+                        "cuts": [round(i * step * fps) for i in range(max(1, len(cl)))],
+                        "cut_secs": [round(i * step, 6) for i in range(max(1, len(cl)))],
+                        "cues": [(i * step, (i + 1) * step, c.sub_html) for i, c in enumerate(cl)],
+                    }
+                )
+                cursor_f += nf
+        total_frames = sum(p["n_frames"] for p in plans)
+        result = {"fps": fps, "frames": total_frames, "duration_sec": round(total_frames / fps, 4), "stages": plans}
+        if args.out is not None:
+            args.out.resolve().parent.mkdir(parents=True, exist_ok=True)
+            args.out.resolve().write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "probe":
+        try:
+            result = probe_frames(
+                manifest_path=args.manifest,
+                out_path=args.out,
+                frames=args.frames,
+                scene=args.scene,
+                samples=args.samples,
+                at_secs=args.at,
+                grid_out=args.grid,
+                timeline_path=args.timeline,
+                label=not args.no_label,
+                tile_width=args.tile_width,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["passed"] else 1
 
     if args.command == "soundtrack":
         from .tutorial import soundtrack
@@ -586,22 +719,29 @@ def main(argv: list[str] | None = None) -> int:
             voice_only_out=args.voice_only_out,
             voicebox_url=args.voicebox_url,
             tts_fallback=args.tts_fallback,
+            scene_filter=args.scene,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "audit":
+        manifest_obj: dict = {}
+        if args.manifest and args.manifest.is_file():
+            manifest_obj = json.loads(args.manifest.read_text(encoding="utf-8"))
         if args.html is None and args.manifest and (args.video is None or args.check_cinema):
-            manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-            args.html = args.manifest.parent / manifest.get("studio_html", "studio.html")
+            args.html = args.manifest.parent / manifest_obj.get("studio_html", "studio.html")
         if args.video is None and args.html is None:
             parser.error("audit requires --manifest, --html or --video")
         if args.check_cinema and args.html is None:
             parser.error("--check-cinema needs --manifest or --html")
+        is_open = manifest_obj.get("profile") == "open" or manifest_obj.get("sync_mode") == "timeline"
         report: dict = {"passed": True}
         if args.html is not None:
             advisory_only = args.check_cinema and not (args.check_layout or args.check_motion or args.min_camera_span > 0)
-            html_res = audit_html_anti_slop(args.html)
+            html_res = audit_html_anti_slop(
+                args.html,
+                strict_style=(args.strict_html or not is_open),
+            )
             report["html_audit"] = html_res
             if not advisory_only:
                 report["passed"] = report["passed"] and html_res["passed"]
@@ -613,6 +753,7 @@ def main(argv: list[str] | None = None) -> int:
                     check_cinema=args.check_cinema,
                     min_motion_ratio=args.min_motion_ratio,
                     min_camera_span=args.min_camera_span,
+                    strict_motion=args.strict_motion,
                 )
                 report["layout_audit"] = layout_res
                 if advisory_only:
@@ -645,13 +786,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "spec":
+        use_open = (
+            args.mode is None
+            and not args.blank
+            and args.theme is None
+            and args.palette is None
+            and not args.legacy_amvkit
+        )
         result = build_agent_authoring_spec(
-            theme=args.theme,
-            palette=args.palette,
+            theme=args.theme or "cinema",
+            palette=args.palette or "auto",
             topic=args.topic,
             aspect=args.aspect,
             mode=args.mode,
             blank=args.blank,
+            open_director=use_open,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

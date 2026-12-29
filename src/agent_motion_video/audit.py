@@ -42,60 +42,68 @@ _FPS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*fps")
 _AUDIO_STREAM_RE = re.compile(r"Stream #\d+:\d+.*?: Audio:\s*([a-zA-Z0-9_]+).*?,\s*(\d+)\s*Hz")
 
 
-def audit_html_anti_slop(html_path: Path) -> dict:
-    """Validate an HTML motion studio template against common AI-slop anti-patterns."""
+def audit_html_anti_slop(html_path: Path, *, strict_style: bool = True) -> dict:
+    """Validate an HTML motion studio template against structural hooks and optional aesthetic checks."""
     html_path = Path(html_path)
     text = html_path.read_text(encoding="utf-8")
     violations: list[dict] = []
+    advisories: list[dict] = []
+
+    def _emit(item: dict, *, structural: bool = False) -> None:
+        if structural or strict_style:
+            violations.append(item)
+        else:
+            advisories.append(item)
 
     if _BG_SLATE_NEON_RE.search(text):
-        violations.append(
+        _emit(
             {
                 "rule": "no_tailwind_slate_neon_bg",
                 "message": "Detected Tailwind dark-blue/indigo (#0F172A/#1E1B4B) background card; use semantic palettes (#080A0D, #FAF8F5, #F3F6FA, #0B192C) or #FFFFFF.",
             }
         )
     if _THICK_BORDER_LEFT_RE.search(text):
-        violations.append(
+        _emit(
             {
                 "rule": "no_thick_border_left_crescent",
                 "message": "Detected thick border-left (>=3px) callout crescent; use crisp 1-2px full borders.",
             }
         )
     if _PURPLE_GRADIENT_RE.search(text):
-        violations.append(
+        _emit(
             {
                 "rule": "no_ai_purple_gradient",
                 "message": "Detected purple/magenta linear-gradient; stick to restrained semantic accents.",
             }
         )
     if _NEON_GLOW_SHADOW_RE.search(text):
-        violations.append(
+        _emit(
             {
                 "rule": "no_neon_glow_shadow",
                 "message": "Detected large neon glow box-shadow (>=16px blur at 0 0 offset).",
             }
         )
     if _DECORATIVE_EMOJI_RE.search(text):
-        violations.append(
+        _emit(
             {
                 "rule": "no_decorative_emojis",
                 "message": "Detected decorative emojis inside studio HTML; use crisp typographic labels or geometric status dots.",
             }
         )
     if "tabular-nums" not in text:
-        violations.append(
+        _emit(
             {
                 "rule": "require_tabular_nums",
                 "message": "Missing font-variant-numeric: tabular-nums; dynamic counters will jitter horizontally across frames.",
             }
         )
     if "renderSceneFrame" not in text:
-        violations.append(
+        _emit(
             {
                 "rule": "require_render_hook",
                 "message": "Missing deterministic window.renderSceneFrame(...) hook required by headless frame stepper.",
-            }
+            },
+            structural=True,
         )
 
     return {
@@ -103,10 +111,11 @@ def audit_html_anti_slop(html_path: Path) -> dict:
         "passed": len(violations) == 0,
         "violation_count": len(violations),
         "violations": violations,
+        "advisories": advisories,
     }
 
 
-_CANVAS_SAFEZONE_LUMA_JS = """() => {
+_CANVAS_SAFEZONE_RGB_JS = """() => {
   const hero = document.getElementById("hero-canvas");
   const glCv = document.getElementById("gl-canvas");
   const postCv = document.getElementById("post-canvas");
@@ -145,11 +154,17 @@ _CANVAS_SAFEZONE_LUMA_JS = """() => {
     return null;
   }
   const data = pctx.getImageData(0, 0, 96, 48).data;
-  const out = new Array(96 * 48);
-  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
-    out[j] = Math.round(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]);
+  const n = 96 * 48;
+  const luma = new Array(n);
+  const rgb = new Array(n * 3);
+  for (let i = 0, j = 0, k = 0; i < data.length; i += 4, j++, k += 3) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    luma[j] = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    rgb[k] = r;
+    rgb[k + 1] = g;
+    rgb[k + 2] = b;
   }
-  return out;
+  return { luma, rgb };
 }"""
 
 
@@ -192,8 +207,9 @@ def audit_html_layout_headless(
     min_motion_ratio: float = 0.015,
     min_camera_span: float = 0.0,
     check_cinema: bool = False,
+    strict_motion: bool = False,
 ) -> dict:
-    """Run headless browser across scenes/cues to catch JS errors, AMVKit overlaps, safe-zone breaches, and static PPT slides."""
+    """Run headless browser across scenes/cues to catch JS errors, layout overlaps, and motion metrics."""
     from .renderer import detect_browser_executable
 
     html_path = Path(html_path).resolve()
@@ -206,15 +222,20 @@ def audit_html_layout_headless(
     )
     validate_studio(manifest)
     is_studio = manifest.get("format") == STUDIO_FORMAT
+    is_open = manifest.get("profile") == "open" or manifest.get("sync_mode") == "timeline"
 
     width = int(manifest.get("width", 1920))
     height = int(manifest.get("height", 1080))
+    fps = int(manifest.get("fps", 30))
     scenes = manifest.get("scenes") or [{"key": "default_scene", "clauses": [{"sub": "Test"}]}]
+    scene_durs = [float(sc.get("duration_sec") or 4.0) for sc in scenes]
+    total_est_sec = max(0.1, sum(scene_durs))
 
     launch_args = build_browser_launch_args()
 
     js_errors: list[str] = []
     layout_issues: list[dict] = []
+    advisories: list[dict] = []
     scene_motion: list[dict] = []
     cinema: list[dict] = []
     checked_frames = 0
@@ -227,6 +248,7 @@ def audit_html_layout_headless(
                 "passed": not is_studio,
                 "js_errors": [],
                 "layout_issues": [],
+                "advisories": [],
                 "scene_motion": [],
             }
         browser = pw_ctx.chromium.launch(executable_path=browser_exe, headless=True, args=launch_args)
@@ -237,21 +259,25 @@ def audit_html_layout_headless(
         except Exception as exc:
             return {
                 "file": str(html_path), "passed": False, "js_errors": [str(exc)],
-                "layout_issues": [], "scene_motion": [], "checked_frames": 0,
+                "layout_issues": [], "advisories": [], "scene_motion": [], "checked_frames": 0,
             }
 
         if is_studio:
             page.evaluate("() => { window.__amvDisableMotionBlur = true; }")
             page.evaluate(_CANVAS_TEXT_AUDIT_JS.read_text(encoding="utf-8"))
 
+        cursor_sec = 0.0
         for s_i, sc in enumerate(scenes):
             sk = sc.get("key", f"scene_{s_i}")
+            sc_dur = scene_durs[s_i]
             clause_specs = normalize_scene_clauses(
                 sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses")
             )
             fixed = manifest.get("sync_mode") == "fixed"
-            subtitles = [clause.sub_html for clause in clause_specs] or ["" if fixed else "Sample"]
+            is_silent_scene = fixed or not clause_specs
+            subtitles = [clause.sub_html for clause in clause_specs] or ["" if is_silent_scene else "Sample"]
             n_cues = len(subtitles)
+            cut_secs = [round(i * sc_dur / n_cues, 6) for i in range(n_cues)]
             zooms_seen: list[float] = []
             foci_seen: list[tuple[float, float]] = []
             best_active_ratio = 0.0
@@ -260,19 +286,42 @@ def audit_html_layout_headless(
             samples = []
             cue_samples = (0.0, 0.22, 0.52, 0.85, 1.0) if is_studio else (0.22, 0.52, 0.85)
             if fixed and n_cues == 1:
-                last = max(1, round(sc["duration_sec"] * manifest.get("fps", 30)) - 1)
+                last = max(1, round(sc["duration_sec"] * fps) - 1)
                 beats = {min(last, max(0, e["frame"] + delta)) / last
                          for e in sc.get("events", []) for delta in (-1, 0, 1)}
                 cue_samples = sorted(set(cue_samples) | beats)
             for c_i in range(n_cues):
-                cue_grids: list[list[int]] = []
+                cue_grids: list[dict] = []
                 for cp in cue_samples:
                     t_local = min(1.0, (c_i + cp) / n_cues)
                     gp = (s_i + t_local) / max(1, len(scenes))
+                    time_sec = t_local * sc_dur
+                    global_sec = cursor_sec + time_sec
+                    timing_meta = {
+                        "fps": fps,
+                        "timeSec": time_sec,
+                        "durationSec": sc_dur,
+                        "globalSec": global_sec,
+                        "totalSec": total_est_sec,
+                        "frame": round(time_sec * fps),
+                        "globalFrame": round(global_sec * fps),
+                        "cuts": cut_secs,
+                    }
                     try:
                         if is_studio:
                             page.evaluate("() => window.resetStudioCanvasTextAudit?.()")
-                        step_frame(page, manifest.get("film_id"), sk, t_local, subtitles[c_i], gp, cp * 1.5, c_i, cp)
+                        step_frame(
+                            page,
+                            manifest.get("film_id"),
+                            sk,
+                            t_local,
+                            subtitles[c_i],
+                            gp,
+                            cp * 1.5,
+                            c_i,
+                            cp,
+                            timing_meta=timing_meta if is_studio else None,
+                        )
                     except Exception as eval_exc:
                         err_msg = f"[{sk} cue={c_i} t={t_local:.2f}] {eval_exc}"
                         if err_msg not in js_errors:
@@ -318,20 +367,32 @@ def audit_html_layout_headless(
                                 }
                             )
 
-                    if check_cinema or cp in (0.22, 0.52):
-                        luma_grid = page.evaluate(_CANVAS_SAFEZONE_LUMA_JS)
-                        if isinstance(luma_grid, list) and len(luma_grid) > 0:
+                    if check_cinema or check_motion:
+                        snap = page.evaluate(_CANVAS_SAFEZONE_RGB_JS)
+                        if isinstance(snap, dict) and snap.get("luma"):
                             if check_cinema:
-                                samples.append((t_local, luma_grid))
-                            if cp in (0.22, 0.52):
-                                cue_grids.append(luma_grid)
+                                samples.append((t_local, snap["luma"]))
+                            if check_motion:
+                                cue_grids.append(snap)
 
-                if len(cue_grids) == 2 and len(cue_grids[0]) == len(cue_grids[1]):
-                    g0, g1 = cue_grids[0], cue_grids[1]
-                    n_px = len(g0)
-                    changed = sum(1 for a, b in zip(g0, g1, strict=False) if abs(a - b) >= 3)
+                # Evaluate max RGB/luma activity across ALL consecutive sampled pairs (no 0.22->0.52 blind spot).
+                for idx_g in range(len(cue_grids) - 1):
+                    g0, g1 = cue_grids[idx_g], cue_grids[idx_g + 1]
+                    l0, l1 = g0["luma"], g1["luma"]
+                    r0, r1 = g0["rgb"], g1["rgb"]
+                    n_px = len(l0)
+                    if n_px == 0 or len(l1) != n_px:
+                        continue
+                    changed = 0
+                    delta_sum = 0
+                    for p in range(n_px):
+                        k = p * 3
+                        max_ch = max(abs(r0[k] - r1[k]), abs(r0[k + 1] - r1[k + 1]), abs(r0[k + 2] - r1[k + 2]))
+                        if max_ch >= 4:
+                            changed += 1
+                        delta_sum += abs(l0[p] - l1[p])
                     active_ratio = changed / n_px
-                    mean_delta = sum(abs(a - b) for a, b in zip(g0, g1, strict=False)) / n_px
+                    mean_delta = delta_sum / n_px
                     if active_ratio > best_active_ratio:
                         best_active_ratio = active_ratio
                         best_mean_delta = mean_delta
@@ -355,19 +416,22 @@ def audit_html_layout_headless(
                     "camera_pan_px": round(pan_px, 1),
                 }
             )
+            allow_hold = bool((sc.get("audit") or {}).get("allow_hold", False))
             if check_motion and best_active_ratio < min_motion_ratio:
-                layout_issues.append(
-                    {
-                        "scene": sk,
-                        "kind": "low_motion_static_slide",
-                        "active_pixel_ratio": round(best_active_ratio, 4),
-                        "required_min_ratio": min_motion_ratio,
-                        "hint": (
-                            "Review the cut. Give the subject a visible action tied to the narration, "
-                            "or keep the hold if the pause is intentional."
-                        ),
-                    }
-                )
+                motion_note = {
+                    "scene": sk,
+                    "kind": "low_motion_static_slide",
+                    "active_pixel_ratio": round(best_active_ratio, 4),
+                    "required_min_ratio": min_motion_ratio,
+                    "hint": (
+                        "Review the cut. Give the subject a visible action tied to the narration, "
+                        "or keep the hold if the pause is intentional."
+                    ),
+                }
+                if (is_open and not strict_motion) or allow_hold:
+                    advisories.append(motion_note)
+                else:
+                    layout_issues.append(motion_note)
             if min_camera_span > 0.0 and zoom_span < min_camera_span and pan_px < 40.0:
                 layout_issues.append(
                     {
@@ -382,6 +446,7 @@ def audit_html_layout_headless(
                         ),
                     }
                 )
+            cursor_sec += sc_dur
         browser.close()
 
     return {
@@ -391,6 +456,7 @@ def audit_html_layout_headless(
         "js_errors": js_errors,
         "layout_issue_count": len(layout_issues),
         "layout_issues": layout_issues,
+        "advisories": advisories,
         "scene_motion": scene_motion,
         **({"cinema_advisory": cinema} if check_cinema else {}),
     }
@@ -512,6 +578,7 @@ def audit_video_file(
         Path(frames_out_dir).mkdir(parents=True, exist_ok=True)
 
     sampled_frames: list[dict] = []
+    advisories: list[str] = []
     n_samples = max(1, sample_count)
     for i in range(n_samples):
         frac = (i + 0.5) / n_samples
@@ -540,10 +607,7 @@ def audit_video_file(
 
         stats = _parse_ppm_stats(frame_proc.stdout)
         stats["timestamp_sec"] = round(ts, 3)
-        if stats["is_blank_or_solid"]:
-            issues.append(
-                f"Blank/solid frame detected at {ts:.2f}s (mean={stats['mean_luma']}, std={stats['std_luma']})"
-            )
+        stats["sample_index"] = i
 
         if frames_out_dir is not None:
             png_out = Path(frames_out_dir) / f"audit_frame_{i:02d}_{int(ts * 1000):06d}ms.png"
@@ -556,6 +620,19 @@ def audit_video_file(
             stats["saved_png"] = str(png_out)
 
         sampled_frames.append(stats)
+
+    # Distinguish intentional edge fade-in/out from broken interior/all-black renders.
+    blank_frames = [f for f in sampled_frames if f["is_blank_or_solid"]]
+    if blank_frames:
+        all_blank = len(blank_frames) == len(sampled_frames)
+        for bf in blank_frames:
+            idx_b = bf["sample_index"]
+            msg = f"Blank/solid frame detected at {bf['timestamp_sec']:.2f}s (mean={bf['mean_luma']}, std={bf['std_luma']})"
+            is_edge = n_samples >= 4 and idx_b in (0, n_samples - 1) and not all_blank
+            if is_edge:
+                advisories.append(f"{msg} (edge sample; confirm intentional fade)")
+            else:
+                issues.append(msg)
 
     # Lightweight stream-level A/V sync, audio peak (clipping), and black-interval diagnostics.
     video_duration_sec: float | None = None
@@ -674,6 +751,7 @@ def audit_video_file(
         "sampled_frames": sampled_frames,
         "passed": len(issues) == 0,
         "issues": issues,
+        "advisories": advisories,
     }
 
 
@@ -886,4 +964,287 @@ def render_styleframes(
         "js_errors": js_errors,
         "passed": len(js_errors) == 0,
         "size_bytes": out_path.stat().st_size,
+    }
+
+
+def probe_frames(
+    manifest_path: Path,
+    out_path: Path,
+    *,
+    frames: str | None = None,
+    scene: str | None = None,
+    samples: int = 3,
+    at_secs: str | None = None,
+    grid_out: Path | None = None,
+    timeline_path: Path | None = None,
+    label: bool = True,
+    tile_width: int = 960,
+    ffmpeg_exe: str | None = None,
+) -> dict:
+    """Built-in targeted visual probe (`amv probe`) replacing ad-hoc per-project probe scripts.
+
+    Supports three selection modes (or combine them):
+      - `frames`: comma-separated `"scene:cue:cp[:t],..."`
+      - `scene` + `samples`: evenly spaced samples inside a single scene
+      - `at_secs`: comma-separated film timestamps in seconds mapped via `timeline_path` or `duration_sec`
+    """
+    from .renderer import detect_browser_executable
+
+    manifest_file = Path(manifest_path).resolve()
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    validate_studio(manifest)
+    project_dir = manifest_file.parent
+    studio_html = (project_dir / manifest.get("studio_html", "studio.html")).resolve()
+    if not studio_html.is_file():
+        raise FileNotFoundError(f"Studio HTML not found: {studio_html}")
+
+    width = int(manifest.get("width", 1920))
+    height = int(manifest.get("height", 1080))
+    fps = int(manifest.get("fps", 30))
+    raw_scenes = manifest.get("scenes") or []
+    scenes_by_key = {sc["key"]: (idx, sc) for idx, sc in enumerate(raw_scenes)}
+
+    # Build scene timing lookup from timeline.json if provided or duration_sec fallback
+    stage_windows: list[dict] = []
+    if timeline_path is not None:
+        tl = json.loads(Path(timeline_path).resolve().read_text(encoding="utf-8"))
+        tl_fps = int(tl.get("fps", fps))
+        for st in tl.get("stages") or []:
+            sf = int(st.get("start_frame", 0))
+            nf = int(st.get("n_frames", 1))
+            cuts_f = list(st.get("cuts") or [0])
+            cues_raw = list(st.get("cues") or [(0.0, nf / tl_fps, "")])
+            stage_windows.append(
+                {
+                    "key": st["scene_key"],
+                    "start_sec": sf / tl_fps,
+                    "end_sec": (sf + nf) / tl_fps,
+                    "dur_sec": nf / tl_fps,
+                    "start_frame": sf,
+                    "n_frames": nf,
+                    "cuts": [c / tl_fps for c in cuts_f],
+                    "cues": cues_raw,
+                }
+            )
+    else:
+        cursor = 0.0
+        cur_f = 0
+        for sc in raw_scenes:
+            d = float(sc.get("duration_sec") or 4.0)
+            nf = max(1, round(d * fps))
+            cl_specs = normalize_scene_clauses(sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses"))
+            n_c = max(1, len(cl_specs))
+            c_step = d / n_c
+            stage_windows.append(
+                {
+                    "key": sc["key"],
+                    "start_sec": cursor,
+                    "end_sec": cursor + d,
+                    "dur_sec": d,
+                    "start_frame": cur_f,
+                    "n_frames": nf,
+                    "cuts": [i * c_step for i in range(n_c)],
+                    "cues": [(i * c_step, (i + 1) * c_step, cl_specs[i].sub_html) for i in range(len(cl_specs))]
+                    or [(0.0, d, "")],
+                }
+            )
+            cursor += d
+            cur_f += nf
+    win_by_key = {w["key"]: w for w in stage_windows}
+    total_sec = sum(w["dur_sec"] for w in stage_windows) or 1.0
+
+    specs: list[tuple[str, int, float, float | None]] = []
+    if frames:
+        for raw in frames.split(","):
+            tok = raw.strip()
+            if not tok:
+                continue
+            parts = tok.split(":")
+            if len(parts) < 3:
+                raise ValueError(f"Invalid frame spec '{tok}' (expected scene:cue:cp[:t])")
+            sk = parts[0].strip()
+            if sk not in scenes_by_key:
+                raise ValueError(f"Unknown scene '{sk}' in --frames")
+            ci = int(parts[1])
+            cp = float(parts[2])
+            t_override = float(parts[3]) if len(parts) > 3 else None
+            specs.append((sk, ci, cp, t_override))
+    if scene:
+        if scene not in scenes_by_key:
+            raise ValueError(f"Unknown scene '{scene}' (available: {', '.join(scenes_by_key)})")
+        n_samp = max(1, int(samples))
+        _, sc_obj = scenes_by_key[scene]
+        cl_len = max(1, len(sc_obj.get("clauses") or []))
+        fracs = (0.5,) if n_samp == 1 else tuple(i / (n_samp - 1) for i in range(n_samp))
+        for f in fracs:
+            pos = min(cl_len - 1e-4, f * cl_len)
+            ci = int(pos)
+            cp = max(0.0, min(1.0, pos - ci))
+            specs.append((scene, ci, cp, f))
+    if at_secs:
+        for raw in at_secs.split(","):
+            tok = raw.strip()
+            if not tok:
+                continue
+            g_sec = max(0.0, min(total_sec, float(tok)))
+            chosen = stage_windows[-1]
+            for w in stage_windows:
+                if w["start_sec"] <= g_sec < w["end_sec"]:
+                    chosen = w
+                    break
+            rel = max(0.0, min(chosen["dur_sec"], g_sec - chosen["start_sec"]))
+            t_loc = rel / max(1e-6, chosen["dur_sec"])
+            c_idx = 0
+            c_prog = t_loc
+            for idx_c, (cs, ce, _) in enumerate(chosen["cues"]):
+                if cs <= rel <= ce or idx_c == len(chosen["cues"]) - 1:
+                    c_idx = idx_c
+                    c_prog = max(0.0, min(1.0, (rel - cs) / max(1e-4, ce - cs)))
+                    break
+            specs.append((chosen["key"], c_idx, c_prog, t_loc))
+
+    if not specs:
+        raise ValueError("probe requires at least one of --frames, --scene, or --at")
+
+    out_p = Path(out_path).resolve()
+    out_is_image = out_p.suffix.lower() in {".jpg", ".jpeg", ".png"}
+    eff_grid = Path(grid_out).resolve() if grid_out is not None else (out_p if out_is_image else None)
+    eff_dir = out_p.parent if out_is_image else out_p
+
+    unique_scenes = {sk for sk, _, _, _ in specs}
+    load_manifest = {**manifest, "_render_scene": next(iter(unique_scenes))} if len(unique_scenes) == 1 else manifest
+
+    exe = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
+    browser_exe = detect_browser_executable()
+    launch_args = build_browser_launch_args()
+    js_errors: list[str] = []
+    frame_records: list[dict] = []
+
+    with tempfile.TemporaryDirectory(prefix="amv_probe_") as tmp_dir:
+        tmp = Path(tmp_dir)
+        save_dir = eff_dir if not out_is_image else None
+        if save_dir is not None:
+            save_dir.mkdir(parents=True, exist_ok=True)
+        with sync_playwright() as pw_ctx:
+            launch_kwargs: dict = {"headless": True, "args": launch_args}
+            if browser_exe:
+                launch_kwargs["executable_path"] = browser_exe
+            browser = pw_ctx.chromium.launch(**launch_kwargs)
+            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+            page.on("pageerror", lambda exc: js_errors.append(str(exc)))
+            page.on("console", lambda m: js_errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+            load_stage(page, studio_html, load_manifest, project_dir)
+
+            for idx, (sk, ci, cp, t_override) in enumerate(specs):
+                s_i, sc = scenes_by_key[sk]
+                win = win_by_key[sk]
+                cl_specs = normalize_scene_clauses(sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses"))
+                n_cues = max(1, len(cl_specs))
+                ci = max(0, min(n_cues - 1, ci))
+                cp = max(0.0, min(1.0, cp))
+                t_val = t_override if t_override is not None else min(1.0, (ci + cp) / n_cues)
+                sub_text = cl_specs[ci].sub_html if cl_specs else ""
+                time_sec = t_val * win["dur_sec"]
+                global_sec = win["start_sec"] + time_sec
+                gp = global_sec / max(1e-6, total_sec)
+                timing_meta = {
+                    "fps": fps,
+                    "timeSec": time_sec,
+                    "durationSec": win["dur_sec"],
+                    "globalSec": global_sec,
+                    "totalSec": total_sec,
+                    "frame": round(time_sec * fps),
+                    "globalFrame": win["start_frame"] + round(time_sec * fps),
+                    "cuts": win["cuts"],
+                }
+                step_frame(
+                    page,
+                    manifest.get("film_id"),
+                    sk,
+                    t_val,
+                    sub_text,
+                    gp,
+                    cp * 1.5,
+                    ci,
+                    cp,
+                    timing_meta=timing_meta,
+                )
+                png_bytes = page.screenshot(type="png")
+                saved_png = None
+                if save_dir is not None:
+                    named = save_dir / f"{idx:02d}_{sk}_c{ci}_p{int(round(cp * 100)):03d}.png"
+                    named.write_bytes(png_bytes)
+                    saved_png = str(named)
+                if eff_grid is not None and label:
+                    stamp_text = f"{sk}  c{ci}  {time_sec:.2f}s"
+                    page.evaluate(
+                        """txt => {
+                            let el = document.getElementById('__amv_probe_tag');
+                            if (!el) {
+                              el = document.createElement('div');
+                              el.id = '__amv_probe_tag';
+                              el.style.cssText = 'position:fixed;top:14px;left:14px;z-index:99999;padding:6px 12px;border-radius:6px;background:rgba(0,0,0,0.72);color:#f2f7fc;font:600 22px/1.2 Consolas,monospace;pointer-events:none;';
+                              document.body.appendChild(el);
+                            }
+                            el.textContent = txt;
+                            el.style.display = 'block';
+                        }""",
+                        stamp_text,
+                    )
+                    grid_png_bytes = page.screenshot(type="png")
+                    page.evaluate("() => { const el = document.getElementById('__amv_probe_tag'); if (el) el.style.display = 'none'; }")
+                else:
+                    grid_png_bytes = png_bytes
+                (tmp / f"probe_{idx:03d}.png").write_bytes(grid_png_bytes)
+                frame_records.append(
+                    {
+                        "index": idx,
+                        "scene": sk,
+                        "cue_index": ci,
+                        "cue_progress": round(cp, 3),
+                        "t_local": round(t_val, 4),
+                        "time_sec": round(time_sec, 3),
+                        "global_sec": round(global_sec, 3),
+                        "saved_png": saved_png,
+                    }
+                )
+            browser.close()
+
+        grid_meta = None
+        if eff_grid is not None:
+            eff_grid.parent.mkdir(parents=True, exist_ok=True)
+            total_f = len(frame_records)
+            grid_cols = total_f if total_f <= 3 else (2 if total_f == 4 else 3)
+            grid_rows = math.ceil(total_f / grid_cols)
+            vf = (
+                f"scale={tile_width}:-1:flags=lanczos,"
+                f"tile={grid_cols}x{grid_rows}:padding=8:margin=8:color=0x0b0e12"
+            )
+            cmd = [
+                exe,
+                "-y",
+                "-framerate",
+                "1",
+                "-i",
+                str(tmp / "probe_%03d.png"),
+                "-vf",
+                vf,
+                "-frames:v",
+                "1",
+            ]
+            if eff_grid.suffix.lower() in {".jpg", ".jpeg"}:
+                cmd.extend(["-q:v", "2"])
+            cmd.append(str(eff_grid))
+            res = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
+            if res.returncode != 0 or not eff_grid.exists():
+                raise RuntimeError(f"Failed building probe grid: {res.stderr[-500:]}")
+            grid_meta = {"path": str(eff_grid), "grid": f"{grid_cols}x{grid_rows}", "size_bytes": eff_grid.stat().st_size}
+
+    return {
+        "manifest": str(manifest_file),
+        "frame_count": len(frame_records),
+        "frames": frame_records,
+        "grid": grid_meta,
+        "js_errors": js_errors,
+        "passed": len(js_errors) == 0,
     }

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from .modes import ASSETS, MODE_GUIDES, starter
-from .narration import DEFAULT_PLAYBACK_SPEED
+from .narration import DEFAULT_PLAYBACK_SPEED, DEFAULT_VOICE
 from .templates import SUPPORTED_ASPECTS, default_audio_settings
 
 _ASSETS_DIR = Path(__file__).with_name("assets")
@@ -17,8 +17,9 @@ _AMV_RECIPES_JS = _ASSETS_DIR / "amv_recipes.js"
 _LAUNCH_JS = _ASSETS_DIR / "launch.js"
 
 STUDIO_FORMAT = "amv-studio-1"
-SUPPORTED_PROFILES = ("classic", "tutorial", "launch")
+SUPPORTED_PROFILES = ("open", "classic", "tutorial", "launch")
 SUPPORTED_LAUNCH_LAYOUTS = ("full_bleed", "split_wipe", "cinema_pan", "hero_kpi")
+SUPPORTED_LIMITERS = ("transparent", "soft_clip", "none")
 SUPPORTED_LOOKS = (
     "none",
     "studio_dark",
@@ -62,7 +63,45 @@ def scaffold_studio(
         "motion_blur_samples": 1,
     }
     manifest_payload.update(default_audio_settings())
-    if profile == "tutorial":
+    if profile == "open":
+        manifest_payload["profile"] = "open"
+        manifest_payload["sync_mode"] = "timeline"
+        manifest_payload["chrome"] = {"progress_bar": False, "footer": False}
+        manifest_payload["subtitle"] = {
+            "enabled": True,
+            "theme": "dark",
+            "style": "sans",
+            "bottom": "5.2%",
+        }
+        manifest_payload["render"] = {
+            "capture": "png",
+            "supersample": 1.0,
+            "speed": 1.0,
+            "crf": 15,
+            "motion_blur_samples": 1,
+        }
+        manifest_payload["tts"] = {
+            "voice": DEFAULT_VOICE,
+            "rate": "+0%",
+            "tighten_pauses": False,
+            "voice_eq": False,
+        }
+        manifest_payload["bgm"] = {
+            "enabled": False,
+            "gain": 1.0,
+            "start_sec": 0.0,
+            "vocal_pocket_eq": True,
+            "outro_fade_sec": 0.0,
+            "ducking": {
+                "enabled": True,
+                "depth_db": -8.0,
+                "attack_ms": 15.0,
+                "release_ms": 280.0,
+            },
+        }
+        manifest_payload["audio"] = {"voice_gain": 1.0, "limiter": "transparent"}
+        manifest_payload["sfx"] = []
+    elif profile == "tutorial":
         manifest_payload["sync_mode"] = "paragraph"
         manifest_payload["tts"] = {"voice": manifest_payload["tts"]["voice"], "rate": "+5%"}
         manifest_payload["render"].update(speed=1.055, supersample=1.0)
@@ -82,8 +121,8 @@ def scaffold_studio(
 
     starter_shots = (
         "window.shots = {\n"
-        "  // scene_key({ ctx, gl, shader, craft, launch, transparentBase, look, width, height, t, cueIndex, cueProgress }) {\n"
-        "  //   // Full creative freedom: custom Canvas/WebGL2, AMVRecipes, or launch.drawFullBleed / drawSplitWipe / drawCinemaPan / drawHeroKpi\n"
+        "  // scene_key({ ctx, glCanvas, width, height, t, timeSec, durationSec, globalSec, totalSec, frame, fps, cuts, cueIndex, cueProgress, assets }) {\n"
+        "  //   // Full creative freedom: raw Canvas 2D, AMV3D.stage(glCanvas, ...), custom GLSL, or HTML/media overlays.\n"
         "  // }\n"
         "};\n"
     )
@@ -113,14 +152,29 @@ def scaffold_studio(
         if mode != "explainer":
             manifest_payload.pop("tts", None)
         starter_shots = (ASSETS / f"{mode}.js").read_text("utf8")
-    files: dict[str, str | bytes] = {
-        "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
-        "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
-        "amv_craft.js": _AMV_CRAFT_JS.read_text(encoding="utf-8"),
-        "amv_recipes.js": _AMV_RECIPES_JS.read_text(encoding="utf-8"),
-        "amv_3d.js": (_ASSETS_DIR / "amv_3d.js").read_text(encoding="utf-8-sig"),
-        "shots.js": starter_shots,
-    }
+    if profile == "open":
+        open_html = (
+            _STUDIO_HTML.read_text(encoding="utf-8")
+            .replace('<script src="amv_craft.js"></script>\r\n', "")
+            .replace('<script src="amv_craft.js"></script>\n', "")
+            .replace('<script src="amv_recipes.js"></script>\r\n', "")
+            .replace('<script src="amv_recipes.js"></script>\n', "")
+        )
+        files: dict[str, str | bytes] = {
+            "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
+            "studio.html": open_html,
+            "amv_3d.js": (_ASSETS_DIR / "amv_3d.js").read_text(encoding="utf-8-sig"),
+            "shots.js": starter_shots,
+        }
+    else:
+        files = {
+            "manifest.json": json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
+            "studio.html": _STUDIO_HTML.read_text(encoding="utf-8"),
+            "amv_craft.js": _AMV_CRAFT_JS.read_text(encoding="utf-8"),
+            "amv_recipes.js": _AMV_RECIPES_JS.read_text(encoding="utf-8"),
+            "amv_3d.js": (_ASSETS_DIR / "amv_3d.js").read_text(encoding="utf-8-sig"),
+            "shots.js": starter_shots,
+        }
     if example == "ocean":
         from .ocean import OCEAN, score, timeline
 
@@ -236,6 +290,34 @@ def validate_studio(manifest: dict) -> None:
                     raise ValueError(f"{key}: event frame must be an integer in [0, {frames}).")
             continue
 
+        if manifest.get("sync_mode") == "timeline":
+            clauses = scene.get("clauses")
+            if not clauses:
+                duration = scene.get("duration_sec")
+                if type(duration) not in (float, int) or not 0 < duration < float("inf"):
+                    raise ValueError(
+                        f"{key}: timeline scene without clauses requires a positive duration_sec."
+                    )
+            else:
+                if not isinstance(clauses, list):
+                    raise ValueError(f"{key}: clauses must be a list.")
+                for clause_index, clause in enumerate(clauses, 1):
+                    if not isinstance(clause, dict):
+                        raise ValueError(f"{key}.clauses[{clause_index}]: must be an object.")
+                    tts_val = clause.get("tts", "")
+                    sub_val = clause.get("sub", "")
+                    if not isinstance(tts_val, str) or not isinstance(sub_val, str):
+                        raise ValueError(f"{key}.clauses[{clause_index}]: tts and sub must be strings.")
+                    if sub_val.count("*") % 2:
+                        raise ValueError(f"{key}.clauses[{clause_index}]: use paired * markers in sub.")
+                    dur_val = clause.get("duration_sec")
+                    has_dur = type(dur_val) in (int, float) and 0 < dur_val < float("inf")
+                    if not tts_val.strip() and not sub_val.strip() and not has_dur:
+                        raise ValueError(
+                            f"{key}.clauses[{clause_index}]: supply tts, sub, or a positive duration_sec."
+                        )
+            continue
+
         clauses = scene.get("clauses")
         if not isinstance(clauses, list) or not clauses:
             raise ValueError(f"{key}: supply at least one clause with tts and sub.")
@@ -244,7 +326,17 @@ def validate_studio(manifest: dict) -> None:
                 not isinstance(clause.get(field), str) or not clause[field].strip() for field in ("tts", "sub")
             ):
                 raise ValueError(f"{key}.clauses[{clause_index}]: tts and sub must be non-empty strings.")
-    if manifest.get("sync_mode") == "paragraph":
+    if "subtitle" in manifest and manifest["subtitle"] is not None:
+        if not isinstance(manifest["subtitle"], (bool, dict)):
+            raise ValueError("manifest.subtitle must be a boolean or object.")
+    if "chrome" in manifest and manifest["chrome"] is not None and not isinstance(manifest["chrome"], dict):
+        raise ValueError("manifest.chrome must be an object.")
+    if "audio" in manifest and manifest["audio"] is not None:
+        if not isinstance(manifest["audio"], dict):
+            raise ValueError("manifest.audio must be an object.")
+        if "limiter" in manifest["audio"] and manifest["audio"]["limiter"] not in SUPPORTED_LIMITERS:
+            raise ValueError(f"audio.limiter must be one of {SUPPORTED_LIMITERS}.")
+    if manifest.get("sync_mode") in ("paragraph", "timeline"):
         from .tutorial import validate_tutorial
 
         validate_tutorial(manifest)

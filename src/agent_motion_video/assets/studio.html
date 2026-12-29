@@ -33,6 +33,16 @@
     font-weight: 700;
     letter-spacing: 0.03em;
   }
+  #subtitle b { font-weight: inherit; color: var(--amv-sub-hl, #FFD666); }
+  #subtitle.theme-light b { color: var(--amv-sub-hl, #B84724); }
+  .open-progress {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 2px; z-index: 12;
+    background: rgba(255, 255, 255, 0.14); pointer-events: none; display: none;
+  }
+  .open-progress i {
+    display: block; height: 100%; width: var(--pct, 0%);
+    background: linear-gradient(90deg, #58D8FF, #FFD666);
+  }
   @media (orientation: portrait) { #subtitle { inset: auto 13% 12.5% 7%; } }
 </style>
 <div id="stage">
@@ -40,6 +50,7 @@
   <canvas id="hero-canvas" class="stage-layer"></canvas>
   <canvas id="post-canvas" class="stage-layer"></canvas>
   <p id="subtitle"></p>
+  <div id="open-progress" class="open-progress"><i></i></div>
 </div>
 <script src="amv_craft.js"></script>
 <script src="amv_recipes.js"></script>
@@ -50,6 +61,8 @@
   const canvas = document.getElementById("hero-canvas");
   const postCanvas = document.getElementById("post-canvas");
   const subtitle = document.getElementById("subtitle");
+  const openProgress = document.getElementById("open-progress");
+  const openProgressFill = openProgress.querySelector("i");
   const context = canvas.getContext("2d");
   const postContext = postCanvas.getContext("2d");
 
@@ -58,6 +71,21 @@
   let shaderCtrl = null;
   let accumCanvas = null;
   let accumCtx = null;
+
+  function ensureShaderCtrl() {
+    if (!shaderCtrl && window.AMVCraft) {
+      shaderCtrl = window.AMVCraft.createShaderController(glCanvas);
+    }
+    return shaderCtrl;
+  }
+
+  function hasActiveLook(manifest, scene) {
+    const ml = manifest && manifest.look;
+    const sl = scene && scene.look;
+    const mOn = Boolean(ml && ml !== "none");
+    const sOn = Boolean(sl && sl !== "none");
+    return mOn || sOn;
+  }
 
   function ensureAccum(w, h) {
     if (!accumCanvas || accumCanvas.width !== w || accumCanvas.height !== h) {
@@ -82,16 +110,55 @@
     }
   }
 
+  function resolveSubtitleConfig(manifest, scene) {
+    const mSub = manifest && manifest.subtitle;
+    const sSub = scene && scene.subtitle;
+    if (sSub === false) return { enabled: false };
+    const base = mSub === false ? { enabled: false } : (mSub && typeof mSub === "object" ? mSub : {});
+    const over = sSub && typeof sSub === "object" ? sSub : {};
+    return { ...base, ...over };
+  }
+
   function applySubtitleStyle(manifest, scene, look) {
+    const subCfg = resolveSubtitleConfig(manifest, scene);
     const defaultTheme =
       (scene && scene.layout === "hero_kpi" && scene.theme === "apple_white") ||
       (manifest && manifest.profile === "launch" && scene && scene.theme === "apple_white")
         ? "light"
         : (look && look.subtitleTheme) || "dark";
-    const theme = (scene && scene.subtitle_theme) || (manifest && manifest.subtitle_theme) || defaultTheme;
-    const style = (scene && scene.subtitle_style) || (manifest && manifest.subtitle_style) || "sans";
+    const theme = subCfg.theme || (scene && scene.subtitle_theme) || (manifest && manifest.subtitle_theme) || defaultTheme;
+    const style = subCfg.style || (scene && scene.subtitle_style) || (manifest && manifest.subtitle_style) || "sans";
     subtitle.classList.toggle("theme-light", theme === "light");
     subtitle.classList.toggle("style-serif", style === "serif");
+    subtitle.style.bottom = subCfg.bottom || "";
+    subtitle.style.maxWidth = subCfg.max_width || "";
+    subtitle.style.fontSize = subCfg.font_size || "";
+    if (subCfg.highlight_color) {
+      subtitle.style.setProperty("--amv-sub-hl", subCfg.highlight_color);
+    } else {
+      subtitle.style.removeProperty("--amv-sub-hl");
+    }
+    return subCfg;
+  }
+
+  function renderNativeCaption(node, text) {
+    const clean = String(text || "");
+    if (!clean.trim()) {
+      node.replaceChildren();
+      node.style.display = "none";
+      return;
+    }
+    node.style.display = "";
+    node.replaceChildren();
+    clean.split(/\*([^*]+)\*/g).forEach((part, i) => {
+      if (i % 2) {
+        const b = document.createElement("b");
+        b.textContent = part;
+        node.appendChild(b);
+      } else if (part) {
+        node.appendChild(document.createTextNode(part));
+      }
+    });
   }
 
   window.initStudioManifest = manifest => {
@@ -107,7 +174,10 @@
     postCanvas.height = h;
     document.title = manifestState.title || "AMV Studio";
     sceneByKey = new Map((manifestState.scenes || []).map(scene => [scene.key, scene]));
-    shaderCtrl = window.AMVCraft ? window.AMVCraft.createShaderController(glCanvas) : null;
+    shaderCtrl = null;
+    if (hasActiveLook(manifestState, null)) {
+      ensureShaderCtrl();
+    }
     if (manifestState.fonts) {
       const prevPrepare = window.prepareStudio;
       window.prepareStudio = async m => {
@@ -117,17 +187,23 @@
     }
   };
 
-  function runSingleSample(shotFn, scene, look, t, progress, cueElapsed, cueIndex, cueProgress, subframe, transparentBase) {
+  function runSingleSample(shotFn, scene, look, t, progress, cueElapsed, cueIndex, cueProgress, subframe, transparentBase, timing) {
     const { width, height } = canvas;
     if (shaderCtrl) shaderCtrl.clear();
     context.reset();
+    window.__amvCurrentSceneAudit = scene.audit || null;
     const frameArg = {
       ctx: context,
+      canvas,
       get gl() { return shaderCtrl ? shaderCtrl.gl : null; },
       glCanvas,
-      shader: shaderCtrl,
+      get shader() { return ensureShaderCtrl(); },
       craft: window.AMVCraft || null,
       launch: window.AMVLaunch || null,
+      recipes: window.AMVRecipes || null,
+      assets: window.amvAssets || null,
+      figures: window.amvFigures || null,
+      videoFrames: window.amvVideoFrames || null,
       transparentBase: Boolean(transparentBase),
       look,
       width,
@@ -139,11 +215,19 @@
       cueIndex,
       cueProgress,
       subframe,
+      timeSec: timing.timeSec,
+      durationSec: timing.durationSec,
+      globalSec: timing.globalSec,
+      totalSec: timing.totalSec,
+      frame: timing.frame,
+      globalFrame: timing.globalFrame,
+      fps: timing.fps,
+      cuts: timing.cuts,
     };
     shotFn(frameArg);
   }
 
-  window.renderSceneFrame = (key, t, sub, progress, cueElapsed, cueIndex, cueProgress) => {
+  window.renderSceneFrame = (key, t, sub, progress, cueElapsed, cueIndex, cueProgress, timingMeta = null) => {
     const scene = sceneByKey.get(key);
     const shots = window.shots;
     if (!scene || !shots || !Object.hasOwn(shots, key) || typeof shots[key] !== "function") {
@@ -152,17 +236,27 @@
     const { width, height } = canvas;
     const craft = window.AMVCraft || null;
     const transparentBase = Boolean(manifestState._video_composite_scene && manifestState._video_composite_scene === key);
-    const look = craft ? craft.resolveLook(manifestState, scene) : null;
+    const look = (craft && hasActiveLook(manifestState, scene)) ? craft.resolveLook(manifestState, scene) : null;
     const explicitPost = (scene && scene.post_fx) || (manifestState && manifestState.post_fx) || null;
     const postFx = look ? look.postFx : explicitPost;
     const usePost = Boolean(!transparentBase && craft && postFx && postFx.enabled !== false);
+
+    const fps = Number((timingMeta && timingMeta.fps) ?? manifestState.fps ?? 30);
+    const durationSec = Number((timingMeta && timingMeta.durationSec) ?? scene.duration_sec ?? 0);
+    const timeSec = Number((timingMeta && timingMeta.timeSec) ?? (t * durationSec));
+    const totalSec = Number((timingMeta && timingMeta.totalSec) ?? manifestState.timeline_seconds ?? durationSec);
+    const globalSec = Number((timingMeta && timingMeta.globalSec) ?? (progress * totalSec));
+    const frame = Number((timingMeta && timingMeta.frame) ?? Math.round(timeSec * fps));
+    const globalFrame = Number((timingMeta && timingMeta.globalFrame) ?? Math.round(globalSec * fps));
+    const cuts = (timingMeta && Array.isArray(timingMeta.cuts)) ? timingMeta.cuts : [];
+    const timing = { fps, durationSec, timeSec, totalSec, globalSec, frame, globalFrame, cuts };
 
     const renderCfg = (manifestState && manifestState.render) || {};
     const rawSamples = Number(scene.motion_blur_samples ?? renderCfg.motion_blur_samples ?? 1);
     const mbSamples = (transparentBase || window.__amvDisableMotionBlur) ? 1 : Math.max(1, Math.min(8, Math.round(rawSamples)));
     const shutterSpan = Number(scene.shutter_span ?? renderCfg.shutter_span ?? 0.0045);
 
-    applySubtitleStyle(manifestState, scene, look);
+    const subCfg = applySubtitleStyle(manifestState, scene, look);
 
     if (mbSamples > 1) {
       const acc = ensureAccum(width, height);
@@ -173,7 +267,8 @@
         const st = Math.min(1, Math.max(0, t + dt));
         const sp = Math.min(1, Math.max(0, progress + dt * 0.25));
         const sc = Math.min(1, Math.max(0, cueProgress + dt * 2.0));
-        runSingleSample(shots[key], scene, look, st, sp, Math.max(0, cueElapsed + dt), cueIndex, sc, s, false);
+        const subTiming = { ...timing, timeSec: Math.max(0, Math.min(durationSec || Infinity, st * durationSec)) };
+        runSingleSample(shots[key], scene, look, st, sp, Math.max(0, cueElapsed + dt), cueIndex, sc, s, false, subTiming);
         acc.save();
         acc.globalAlpha = 1 / (s + 1);
         if (shaderCtrl && shaderCtrl.active) acc.drawImage(glCanvas, 0, 0, width, height);
@@ -189,7 +284,7 @@
         postContext.drawImage(accumCanvas, 0, 0, width, height);
       }
     } else {
-      runSingleSample(shots[key], scene, look, t, progress, cueElapsed, cueIndex, cueProgress, 0, transparentBase);
+      runSingleSample(shots[key], scene, look, t, progress, cueElapsed, cueIndex, cueProgress, 0, transparentBase, timing);
       if (usePost) {
         const sources = [];
         if (shaderCtrl && shaderCtrl.active) sources.push(glCanvas);
@@ -201,16 +296,33 @@
       }
     }
 
-    if (manifestState.profile === "launch" && window.AMVLaunch) {
-      window.AMVLaunch.caption(subtitle, sub, progress, scene, cueIndex, manifestState);
-    } else if (manifestState.sync_mode === "paragraph" && window.AMVTutorial) {
-      window.AMVTutorial.caption(subtitle, sub, progress, scene, cueIndex, manifestState);
+    const showOpenProgress = Boolean(manifestState.chrome && manifestState.chrome.progress_bar === true);
+    if (showOpenProgress && manifestState.profile !== "launch" && manifestState.sync_mode !== "paragraph") {
+      openProgress.style.display = "block";
+      openProgressFill.style.setProperty("--pct", `${Math.max(0, Math.min(1, progress)) * 100}%`);
     } else {
+      openProgress.style.display = "none";
+    }
+
+    if (subCfg.enabled === false) {
+      subtitle.replaceChildren();
+      subtitle.style.display = "none";
+    } else if (manifestState.profile === "launch" && window.AMVLaunch) {
+      subtitle.style.display = "";
+      window.AMVLaunch.caption(subtitle, sub, progress, scene, cueIndex, manifestState);
+    } else if (manifestState.sync_mode === "paragraph" && manifestState.profile !== "open" && window.AMVTutorial) {
+      subtitle.style.display = "";
+      window.AMVTutorial.caption(subtitle, sub, progress, scene, cueIndex, manifestState);
+    } else if (manifestState.profile === "open" || manifestState.sync_mode === "timeline") {
+      renderNativeCaption(subtitle, sub);
+    } else {
+      subtitle.style.display = String(sub || "").trim() ? "" : "none";
       subtitle.textContent = sub;
     }
   };
 
   window.studioSubtitleOverflow = () => {
+    if (getComputedStyle(subtitle).display === "none" || !subtitle.textContent.trim()) return false;
     const style = getComputedStyle(subtitle);
     return subtitle.clientHeight > 2 * parseFloat(style.lineHeight) + 1;
   };

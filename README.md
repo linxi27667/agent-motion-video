@@ -7,6 +7,30 @@
 **让 AI Agent 像写代码一样编译高清技术教程与演示大片。**  
 把口播文案、真实图纸/截图、实拍素材和可复用动画镜头编译成帧精确的 **1080p H.264 / AAC MP4 + 同名 SRT 字幕 + 纯人声母版**。改一句口播，全部镜头切点、按词高亮字幕、配乐闪避与提示音自动重算。
 
+## v2.0 Open Director Base（零模板自由创作底座）
+
+详见 [`docs/AGENT_DIRECTOR_CHARTER.md`](docs/AGENT_DIRECTOR_CHARTER.md) 与 [`AGENTS.md`](AGENTS.md)。默认入口彻底去模板化，把构图、色彩、运镜、Shader、节奏和声音 100% 交还给 AI 导演，引擎只提供 **真舞台 · 真时钟 · 真混音 · 真眼 · 真闸**：
+
+```powershell
+uv sync --locked --dev
+uv run amv spec
+uv run amv author --dir film --title "片名"
+uv run amv timeline --manifest film/manifest.json --out film/timeline.json --tts-mode silent
+uv run amv probe --manifest film/manifest.json --scene opening --samples 4 --out film/probe_open.jpg
+uv run amv render --manifest film/manifest.json --scene opening --out film/opening.mp4 --tts-mode silent
+uv run amv soundtrack --manifest film/manifest.json --out-dir film/listen --tts-mode edge
+uv run amv audit --manifest film/manifest.json --check-layout --check-motion
+uv run amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png
+uv run amv audit --video film/final.mp4
+```
+
+- **极简开放工程（`profile: "open"`）**：仅生成 `manifest.json`、`studio.html`、`amv_3d.js`、`shots.js`（零强制进度条、零强制后期、默认 `speed=1.0` / `rate="+0%"`），`#gl-canvas` 直接开放给 `AMV3D.stage` / 原生 WebGL2。
+- **混合自由时间轴（`sync_mode: "timeline"`）**：同一部片内自由混排纯视觉无口播幕（仅 `duration_sec`）、逐词配音幕（`clauses`）、有口播无字幕（`sub: ""`）与纯字幕无口播（`tts: ""`），并向 `shots[key]` 注入 `timeSec`、`durationSec`、`globalSec`、`totalSec`、`frame`、`fps`、`cuts`。
+- **真混音与自定义音效**：内置真实人声 RMS 侧链闪避（`bgm.ducking`）、可配 `audio.limiter`（`transparent`/`soft_clip`/`none`）、`bgm.outro_fade_sec`、`tts.tighten_pauses` / `tts.voice_eq` 开关，以及支持声像定位的声明式 `sfx` 轨道（任意本地 `.wav`/`.mp3`）。
+- **定点探针与单幕快渲**：`amv probe` 支持 `--frames`、`--scene`、`--at`、`--grid`；`amv render --scene <key>` 秒级导出单幕切片预览。
+- **分层门禁与 3D 尺子**：`canvas_text_audit.js` 支持 `ctx.clip()` 裁剪栈与单幕 `audit` 豁免；`open` 模式下 CSS 审美正则与静态停顿降级为 `advisories`（技术硬闸仅拦 JS 报错、音画漂移与损坏帧）；`AMV3D` 增补 `Mesh.quad`/`Mesh.box`/`Mesh.disc`、`AMV3D.project()` 与透明 `stage(..., { alpha: true })`。
+- **向后兼容**：既有 `--profile tutorial|launch`、`--blank`、`--mode`、`--theme/--palette` 与 `amv spec --legacy-amvkit` 均保留按需显式调用。
+
 ## 从一句话开始原创电影 · v1.3
 
 给能操作本地项目的模型一句话即可。示例提示词如下。

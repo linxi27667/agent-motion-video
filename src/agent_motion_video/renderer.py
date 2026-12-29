@@ -251,7 +251,7 @@ def _render_stage_chunk_worker(task: dict) -> str:
     scene_cfg = next((sc for sc in manifest.get("scenes") or [] if sc.get("key") == sk), {})
     video_raw = scene_cfg.get("video")
     has_video = bool(video_raw)
-    if manifest.get("sync_mode") == "paragraph" or has_video:
+    if manifest.get("sync_mode") in ("paragraph", "timeline") or has_video:
         # A chunk will never display another scene. Avoid decoding the entire film's asset library per worker.
         manifest = {**manifest, "_render_scene": sk}
     if has_video:
@@ -263,6 +263,8 @@ def _render_stage_chunk_worker(task: dict) -> str:
     render_frames = n_frames + tail_overlap
     stage_sec = float(plan.get("stage_sec", n_frames / max(1, fps)))
     start_f = plan["start_frame"]
+    total_sec = total_frames / max(1, fps)
+    cut_secs = list(plan.get("cut_secs") or [round(cs, 6) for cs, _, _ in plan["cues"]])
     cues = plan["cues"]
 
     vcodec_in = "png" if capture == "png" else "mjpeg"
@@ -377,7 +379,28 @@ def _render_stage_chunk_worker(task: dict) -> str:
                     sub_html, cue_elapsed, cue_idx, cue_prog = _resolve_cue_at(cues, t_sec, stage_sec)
                     if f_idx >= plan.get("caption_end", n_frames) or f_idx >= n_frames:
                         sub_html = ""
-                    step_frame(page, film_id, sk, t_local, sub_html, gp, cue_elapsed, cue_idx, cue_prog)
+                    timing_meta = {
+                        "fps": fps,
+                        "timeSec": t_sec,
+                        "durationSec": stage_sec,
+                        "globalSec": (start_f + eff_idx) / max(1, fps),
+                        "totalSec": total_sec,
+                        "frame": eff_idx,
+                        "globalFrame": start_f + eff_idx,
+                        "cuts": cut_secs,
+                    }
+                    step_frame(
+                        page,
+                        film_id,
+                        sk,
+                        t_local,
+                        sub_html,
+                        gp,
+                        cue_elapsed,
+                        cue_idx,
+                        cue_prog,
+                        timing_meta=timing_meta,
+                    )
                     if page_errors:
                         raise RuntimeError(f"Scene {sk}, frame {f_idx}: {page_errors[0]}")
                     if has_video:
@@ -581,6 +604,23 @@ def apply_quality(manifest: dict, quality: str) -> None:
         render.update(scene_scale=1.35 if fine else 0.67, shutter_samples=3 if fine else 1)
 
 
+def _slice_wav_window(src_wav: Path, dst_wav: Path, start_frame: int, n_frames: int, fps: int, sample_rate: int) -> Path:
+    """Extract an exact integer-frame sample window from a PCM WAV file."""
+    import wave
+
+    frame_samples = sample_rate // fps
+    i0 = start_frame * frame_samples
+    count = n_frames * frame_samples
+    with wave.open(str(src_wav), "rb") as reader:
+        params = reader.getparams()
+        reader.setpos(min(i0, params.nframes))
+        data = reader.readframes(count)
+    with wave.open(str(dst_wav), "wb") as writer:
+        writer.setparams((params.nchannels, params.sampwidth, params.framerate, 0, "NONE", "not compressed"))
+        writer.writeframes(data)
+    return dst_wav
+
+
 def render_project(
     manifest_path: Path,
     out_mp4: Path,
@@ -599,6 +639,7 @@ def render_project(
     quality: str | None = None,
     voicebox_url: str | None = None,
     tts_fallback: str = "edge",
+    scene_filter: str | None = None,
 ) -> dict:
     """Render a manifest.json + studio.html project into a frame-exact H.264/AAC MP4."""
     t_start = time.time()
@@ -621,14 +662,14 @@ def render_project(
 
     render_cfg = manifest.get("render", {})
     effective_sync = sync_mode or manifest.get("sync_mode", "atomic")
-    if effective_sync not in {"atomic", "scene", "paragraph", "fixed"}:
+    if effective_sync not in {"atomic", "scene", "paragraph", "timeline", "fixed"}:
         raise ValueError(f"Unsupported sync_mode: {effective_sync}")
     fixed = effective_sync == "fixed"
     if (manifest.get("sync_mode") == "fixed") != fixed:
         raise ValueError("Fixed timelines require duration_sec and sync_mode=fixed in the manifest.")
-    paragraph = effective_sync == "paragraph"
-    if (manifest.get("sync_mode") == "paragraph") != paragraph:
-        raise ValueError("Tutorial projects require paragraph sync. Omit --sync-mode.")
+    paragraph = effective_sync in {"paragraph", "timeline"}
+    if (manifest.get("sync_mode") in {"paragraph", "timeline"}) != paragraph:
+        raise ValueError("Paragraph/timeline projects require matching sync_mode. Omit --sync-mode.")
 
     effective_capture = (capture or render_cfg.get("capture", "jpeg")).lower()
     if effective_capture not in {"png", "jpeg"}:
@@ -642,7 +683,7 @@ def render_project(
     effective_workers = int(workers if workers is not None else render_cfg.get("workers", 1))
     if paragraph and voice_only_out and Path(voice_only_out).resolve() in {out_mp4, out_mp4.with_suffix(".srt")}:
         raise ValueError("Choose distinct paths for voice-only, subtitles and full mix")
-    default_speed = 1.0 if fixed else 1.055 if paragraph else DEFAULT_PLAYBACK_SPEED
+    default_speed = 1.0 if (fixed or effective_sync == "timeline") else 1.055 if paragraph else DEFAULT_PLAYBACK_SPEED
     effective_speed = float(speed if speed is not None else render_cfg.get("speed", default_speed))
 
     tts_cfg = manifest.get("tts") or manifest.get("audio", {})
@@ -850,7 +891,16 @@ def render_project(
             total_dur = sum(p["stage_sec"] for p in stage_plans)
 
         # Step 2: Render deterministic Canvas frames (single-process or multi-process per-stage workers)
-        has_transitions = _resolve_transition_overlaps(raw_scenes, stage_plans, fps)
+        selected_plans = stage_plans
+        if scene_filter is not None:
+            matched = [p for p in stage_plans if p["scene_key"] == scene_filter]
+            if not matched:
+                known = ", ".join(p["scene_key"] for p in stage_plans)
+                raise ValueError(f"Unknown scene '{scene_filter}' (available: {known})")
+            selected_plans = matched
+        has_transitions = (
+            False if scene_filter is not None else _resolve_transition_overlaps(raw_scenes, stage_plans, fps)
+        )
         browser_exe = detect_browser_executable()
         total_frames = sum(p["n_frames"] for p in stage_plans)
         if paragraph:
@@ -876,7 +926,7 @@ def render_project(
                 "crf": crf,
                 "chunk_mp4": str(chunk_dir / f"chunk_{plan['stage_idx']:02d}_{plan['scene_key']}.mp4"),
             }
-            for plan in stage_plans
+            for plan in selected_plans
         ]
 
         max_w = max(1, min(effective_workers, len(worker_tasks)))
@@ -938,13 +988,42 @@ def render_project(
                 stderr=subprocess.DEVNULL,
             )
 
+        # Slice exact audio window when rendering a single scene preview.
+        if scene_filter is not None:
+            only_plan = selected_plans[0]
+            sliced_voice = _slice_wav_window(
+                voice_master_wav,
+                scratch / f"voice_{only_plan['scene_key']}.wav",
+                only_plan["start_frame"],
+                only_plan["n_frames"],
+                fps,
+                sample_rate,
+            )
+            if paragraph and (scratch / "mix.wav").is_file():
+                sliced_mix = _slice_wav_window(
+                    scratch / "mix.wav",
+                    scratch / f"mix_{only_plan['scene_key']}.wav",
+                    only_plan["start_frame"],
+                    only_plan["n_frames"],
+                    fps,
+                    sample_rate,
+                )
+            else:
+                sliced_mix = None
+            voice_master_wav = sliced_voice
+            total_dur = only_plan["n_frames"] / fps
+            rendered_frame_count = only_plan["n_frames"]
+        else:
+            sliced_mix = None
+            rendered_frame_count = total_frames
+
         if paragraph:
             final_dur = total_dur
             if voice_only_out is not None:
                 Path(voice_only_out).parent.mkdir(parents=True, exist_ok=True)
                 mux(voice_master_wav, Path(voice_only_out))
-            mix_wav = scratch / "mix.wav"
-            final_audio_wav = mix_wav if (bgm_enabled and mix_wav.is_file()) else (mix_wav if mix_wav.is_file() else voice_master_wav)
+            mix_wav = sliced_mix if sliced_mix is not None else (scratch / "mix.wav")
+            final_audio_wav = mix_wav if mix_wav.is_file() else voice_master_wav
             mux(final_audio_wav, out_mp4)
             srt = out_mp4.with_suffix(".srt")
             if srt.resolve() != (scratch / "captions.srt").resolve():
@@ -1041,10 +1120,11 @@ def render_project(
         return {
             "out_mp4": str(out_mp4),
             "mode": manifest.get("mode"),
+            **({"scene": scene_filter} if scene_filter is not None else {}),
             "quality": quality or "project",
             "voice_only_out": str(voice_only_out) if voice_only_out else None,
             "duration_sec": final_dur,
-            "frames": total_frames if paragraph else int(round(total_frames / effective_speed)),
+            "frames": rendered_frame_count if paragraph else int(round(rendered_frame_count / effective_speed)),
             **({"srt": str(srt)} if paragraph else {}),
             "fps": fps,
             "width": width,

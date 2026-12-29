@@ -107,16 +107,24 @@ def load_stage(page: Page, studio_html: Path, manifest: dict, project_dir: Path)
                         [sk, uris],
                     )
 
-    if _AMV_CRAFT_JS.is_file():
+    is_open = manifest.get("profile") == "open"
+    has_look = bool(
+        (manifest.get("look") and manifest.get("look") != "none")
+        or any(
+            (sc.get("look") and sc.get("look") != "none") or sc.get("post_fx")
+            for sc in scenes
+        )
+    )
+    if (not is_open or has_look) and _AMV_CRAFT_JS.is_file():
         has_craft = page.evaluate("() => Boolean(window.AMVCraft)")
         if not has_craft:
             page.evaluate(_AMV_CRAFT_JS.read_text(encoding="utf-8"))
-    if _AMV_RECIPES_JS.is_file():
+    if not is_open and _AMV_RECIPES_JS.is_file():
         has_recipes = page.evaluate("() => Boolean(window.AMVRecipes)")
         if not has_recipes:
             page.evaluate(_AMV_RECIPES_JS.read_text(encoding="utf-8"))
     needs_launch = (manifest.get("profile") == "launch") or any(
-        sc.get("video") or sc.get("layout") for sc in scenes
+        sc.get("layout") or (not is_open and sc.get("video")) for sc in scenes
     )
     if needs_launch and _AMV_LAUNCH_JS.is_file():
         has_launch = page.evaluate("() => Boolean(window.AMVLaunch)")
@@ -138,6 +146,14 @@ def load_stage(page: Page, studio_html: Path, manifest: dict, project_dir: Path)
     )
 
 
-def step_frame(page: Page, film_id: str | None, *frame: str | float | int) -> None:
-    args = [film_id, *frame] if film_id else list(frame)
+def step_frame(
+    page: Page,
+    film_id: str | None,
+    *frame: str | float | int,
+    timing_meta: dict | None = None,
+) -> None:
+    if film_id:
+        args = [film_id, *frame]
+    else:
+        args = [*frame, timing_meta] if timing_meta is not None else list(frame)
     page.evaluate("args => window.renderSceneFrame(...args)", args)

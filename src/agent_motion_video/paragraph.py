@@ -144,34 +144,63 @@ def tighten(samples, tight=False):
     return soft_clip(a, 0.54, 0.395), mask
 
 
-def _scene_audio(
-    scene,
-    project,
-    ffmpeg,
-    tts,
-    speed,
-    fps,
-    lead,
-    silent,
+def _normalize_natural(samples: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Preserve original speech pauses and rhythm with gentle edge fades and safe peak level."""
+    mask = np.ones(samples.size, dtype=bool)
+    a = samples.astype(np.float32, copy=True)
+    if len(a) < 48:
+        return a, mask
+    rms = float(np.sqrt(np.mean(a * a)))
+    if rms > 1e-6:
+        a *= min(4.0, 0.100 / rms)
+    fade_in = min(210, len(a) // 4)
+    fade_out = min(260, len(a) // 4)
+    if fade_in > 0:
+        a[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+    if fade_out > 0:
+        a[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+    return soft_clip(a, 0.72, 0.25), mask
+
+
+def _resolve_bool_setting(scene: dict, tts: dict, key: str, default: bool) -> bool:
+    if key in scene and scene[key] is not None:
+        return bool(scene[key])
+    if key in tts and tts[key] is not None:
+        return bool(tts[key])
+    return default
+
+
+def _decode_audio_to_f32(ffmpeg: str, audio: Path, speed: float, use_eq: bool) -> np.ndarray:
+    filters: list[str] = []
+    if use_eq:
+        filters.append(VOICE_EQ)
+    if abs(speed - 1.0) > 1e-4:
+        filters.append(f"atempo={speed}")
+    cmd = [ffmpeg, "-v", "error", "-i", str(audio), "-vn"]
+    if filters:
+        cmd.extend(["-af", ",".join(filters)])
+    cmd.extend(["-ar", str(RATE), "-ac", "1", "-f", "f32le", "-"])
+    return np.frombuffer(subprocess.check_output(cmd), "<f4")
+
+
+def _synthesize_single_take(
+    take_scene: dict,
+    project: Path,
+    ffmpeg: str,
+    tts: dict,
+    speed: float,
+    silent: bool,
     *,
-    tts_mode="edge",
-    voicebox_url=None,
-    tts_fallback="edge",
-    skip_probe=False,
-):
-    if silent:
-        lengths = [
-            max(1, round(estimate_speaking_duration(c["tts"], lead_in_sec=0, tail_pad_sec=0) * fps / speed))
-            for c in scene["clauses"]
-        ]
-        return np.zeros(sum(lengths) * (RATE // fps), np.float32), [0] + [
-            lead + int(i) for i in np.cumsum(lengths[:-1])
-        ]
+    tts_mode: str = "edge",
+    voicebox_url: str | None = None,
+    tts_fallback: str = "edge",
+    skip_probe: bool = False,
+) -> tuple[Path, list]:
     voice = tts.get("voice", DEFAULT_VOICE)
     rate = tts.get("rate", "+5%")
-    if rec := scene.get("recording"):
-        audio, marks = project / rec["file"], json.loads((project / rec["marks"]).read_text("utf-8-sig"))
-    elif tts_mode in ("voicebox", "auto"):
+    if rec := take_scene.get("recording"):
+        return project / rec["file"], json.loads((project / rec["marks"]).read_text("utf-8-sig"))
+    if tts_mode in ("voicebox", "auto"):
         from .narration import probe_media_duration
         from .tts_provider import (
             _parse_rate_multiplier,
@@ -182,14 +211,9 @@ def _scene_audio(
 
         vb_cfg = tts.get("voicebox") or {}
         eff_url = voicebox_url or vb_cfg.get("url")
-        if skip_probe:
-            backend = tts_mode
-        else:
-            backend, _ = resolve_tts_backend(tts_mode, voicebox_url=eff_url, fallback=tts_fallback)
-        if backend == "silent":
-            return _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, True)
+        backend = tts_mode if skip_probe else resolve_tts_backend(tts_mode, voicebox_url=eff_url, fallback=tts_fallback)[0]
         if backend == "voicebox":
-            text = "".join(c["tts"] for c in scene["clauses"])
+            text = "".join(c.get("tts", "") for c in take_scene["clauses"])
             vb_voice = vb_cfg.get("voice", "")
             vb_model = vb_cfg.get("model", "tts-1")
             vb_instructions = vb_cfg.get("instructions")
@@ -227,35 +251,177 @@ def _scene_audio(
                         file=sys.stderr,
                     )
                     if tts_fallback == "silent":
-                        return _scene_audio(scene, project, ffmpeg, tts, speed, fps, lead, True)
-                    audio, marks = _take(scene, project, voice, rate)
+                        return Path(""), []
+                    return _take(take_scene, project, voice, rate)
             else:
                 marks = json.loads(meta.read_text("utf-8"))
-        else:
-            audio, marks = _take(scene, project, voice, rate)
-    else:
-        audio, marks = _take(scene, project, voice, rate)
-    indices = word_indices(scene, marks)
-    raw = subprocess.check_output(
-        [
+            return audio, marks
+        if backend == "silent":
+            return Path(""), []
+    return _take(take_scene, project, voice, rate)
+
+
+def _scene_audio_mixed(
+    scene: dict,
+    project: Path,
+    ffmpeg: str,
+    tts: dict,
+    speed: float,
+    fps: int,
+    lead: int,
+    silent: bool,
+    *,
+    tts_mode: str = "edge",
+    voicebox_url: str | None = None,
+    tts_fallback: str = "edge",
+    skip_probe: bool = False,
+    tighten_pauses: bool = False,
+    use_voice_eq: bool = False,
+) -> tuple[np.ndarray, list[int]]:
+    """Assemble a scene containing a mix of spoken and silent visual/caption-only clauses."""
+    frame = RATE // fps
+    chunks: list[np.ndarray] = []
+    cuts: list[int] = []
+    cursor_frames = 0
+    for idx, clause in enumerate(scene["clauses"]):
+        cuts.append(0 if idx == 0 else lead + cursor_frames)
+        text = clause.get("tts", "").strip()
+        if not text:
+            c_dur = float(clause.get("duration_sec") or 0.0)
+            if c_dur <= 0:
+                c_dur = estimate_speaking_duration(clause.get("sub", ""), lead_in_sec=0, tail_pad_sec=0)
+            c_frames = max(1, round(max(0.1, c_dur) * fps))
+            chunks.append(np.zeros(c_frames * frame, np.float32))
+            cursor_frames += c_frames
+            continue
+        if silent:
+            c_dur = float(clause.get("duration_sec") or 0.0)
+            if c_dur <= 0:
+                c_dur = estimate_speaking_duration(text, lead_in_sec=0, tail_pad_sec=0) / speed
+            c_frames = max(1, round(max(0.1, c_dur) * fps))
+            chunks.append(np.zeros(c_frames * frame, np.float32))
+            cursor_frames += c_frames
+            continue
+        sub_scene = {"key": f"{scene['key']}_c{idx}", "clauses": [clause]}
+        audio_path, _ = _synthesize_single_take(
+            sub_scene,
+            project,
             ffmpeg,
-            "-v",
-            "error",
-            "-i",
-            str(audio),
-            "-vn",
-            "-af",
-            f"{VOICE_EQ},atempo={speed}",
-            "-ar",
-            str(RATE),
-            "-ac",
-            "1",
-            "-f",
-            "f32le",
-            "-",
+            tts,
+            speed,
+            silent,
+            tts_mode=tts_mode,
+            voicebox_url=voicebox_url,
+            tts_fallback=tts_fallback,
+            skip_probe=skip_probe,
+        )
+        if not str(audio_path):
+            c_dur = float(clause.get("duration_sec") or estimate_speaking_duration(text, lead_in_sec=0, tail_pad_sec=0))
+            c_frames = max(1, round(max(0.1, c_dur) * fps))
+            chunks.append(np.zeros(c_frames * frame, np.float32))
+            cursor_frames += c_frames
+            continue
+        raw = _decode_audio_to_f32(ffmpeg, audio_path, speed, use_voice_eq)
+        if tighten_pauses:
+            seg, _ = tighten(raw, scene.get("tight", False))
+        else:
+            seg, _ = _normalize_natural(raw)
+        c_frames = max(1, math.ceil(len(seg) / frame))
+        padded = np.pad(seg, (0, c_frames * frame - len(seg)))
+        chunks.append(padded)
+        cursor_frames += c_frames
+    return np.concatenate(chunks) if chunks else np.zeros(0, np.float32), cuts
+
+
+def _scene_audio(
+    scene,
+    project,
+    ffmpeg,
+    tts,
+    speed,
+    fps,
+    lead,
+    silent,
+    *,
+    tts_mode="edge",
+    voicebox_url=None,
+    tts_fallback="edge",
+    skip_probe=False,
+    tighten_pauses=True,
+    use_voice_eq=True,
+):
+    clauses = scene.get("clauses") or []
+    if not clauses:
+        dur = float(scene.get("duration_sec") or 0.0)
+        if dur <= 0:
+            raise ValueError(f"{scene['key']}: visual-only scene requires a positive duration_sec")
+        return np.zeros(0, np.float32), [0]
+    if any(not c.get("tts", "").strip() for c in clauses):
+        return _scene_audio_mixed(
+            scene,
+            project,
+            ffmpeg,
+            tts,
+            speed,
+            fps,
+            lead,
+            silent,
+            tts_mode=tts_mode,
+            voicebox_url=voicebox_url,
+            tts_fallback=tts_fallback,
+            skip_probe=skip_probe,
+            tighten_pauses=tighten_pauses,
+            use_voice_eq=use_voice_eq,
+        )
+    if silent:
+        lengths = [
+            max(
+                1,
+                round(
+                    (
+                        float(c["duration_sec"])
+                        if c.get("duration_sec")
+                        else estimate_speaking_duration(c["tts"], lead_in_sec=0, tail_pad_sec=0) / speed
+                    )
+                    * fps
+                ),
+            )
+            for c in clauses
         ]
+        return np.zeros(sum(lengths) * (RATE // fps), np.float32), [0] + [
+            lead + int(i) for i in np.cumsum(lengths[:-1])
+        ]
+    audio, marks = _synthesize_single_take(
+        scene,
+        project,
+        ffmpeg,
+        tts,
+        speed,
+        silent,
+        tts_mode=tts_mode,
+        voicebox_url=voicebox_url,
+        tts_fallback=tts_fallback,
+        skip_probe=skip_probe,
     )
-    samples, mask = tighten(np.frombuffer(raw, "<f4"), scene.get("tight", False))
+    if not str(audio):
+        return _scene_audio(
+            scene,
+            project,
+            ffmpeg,
+            tts,
+            speed,
+            fps,
+            lead,
+            True,
+            tighten_pauses=tighten_pauses,
+            use_voice_eq=use_voice_eq,
+        )
+    indices = word_indices(scene, marks)
+    raw = _decode_audio_to_f32(ffmpeg, audio, speed, use_voice_eq)
+    if tighten_pauses:
+        samples, mask = tighten(raw, scene.get("tight", False))
+    else:
+        samples, mask = _normalize_natural(raw)
     cuts = [0]
     previous, kept = 0, 0
     for index in indices[1:]:
@@ -285,12 +451,19 @@ def build_paragraphs(
     """Compile final frame windows before rendering. All three clocks use these same integer cuts."""
     if fps <= 0 or RATE % fps or not 0.5 <= speed <= 2 or tts_mode not in ("edge", "voicebox", "auto", "silent"):
         raise ValueError("Paragraphs require fps dividing 48000, speed 0.5..2 and edge/voicebox/auto/silent TTS")
+    is_timeline = manifest.get("sync_mode") == "timeline"
     plans = []
     frame = RATE // fps
     start = 0
     tts_cfg = manifest.get("tts", {})
+    default_tighten = not is_timeline
+    default_eq = not is_timeline
     effective_tts_mode = tts_mode
-    if tts_mode in ("voicebox", "auto") and any(not s.get("recording") for s in manifest["scenes"]):
+    has_spoken = any(
+        not s.get("recording") and any(c.get("tts", "").strip() for c in (s.get("clauses") or []))
+        for s in manifest["scenes"]
+    )
+    if tts_mode in ("voicebox", "auto") and has_spoken:
         from .tts_provider import resolve_tts_backend
 
         vb_cfg = tts_cfg.get("voicebox") or {}
@@ -299,10 +472,41 @@ def build_paragraphs(
     with wave.open(str(wav_path), "wb") as wav:
         wav.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
         for i, scene in enumerate(manifest["scenes"]):
+            clauses = scene.get("clauses") or []
             last = i == len(manifest["scenes"]) - 1
-            lead = round(scene.get("lead_sec", 0.1 if i == 0 else 1 / 30) * fps)
-            tail = round(scene.get("tail_sec", 1.1 if last else 2 / 30) * fps)
-            hold = min(tail, round(0.6 * fps)) if last else 0
+            if not clauses:
+                dur = float(scene.get("duration_sec") or 0.0)
+                if dur <= 0:
+                    raise ValueError(f"{scene['key']}: timeline scene without clauses requires duration_sec > 0")
+                n = max(1, round(dur * fps))
+                take = np.zeros(n * frame, np.float32)
+                wav.writeframesraw((take * 32767).astype("<i2").tobytes())
+                if float_master is not None:
+                    float_master.write(take.astype("<f4", copy=False).tobytes())
+                plans.append(
+                    dict(
+                        stage_idx=i,
+                        scene_key=scene["key"],
+                        start_frame=start,
+                        start_sec=round(start / fps, 6),
+                        n_frames=n,
+                        stage_sec=n / fps,
+                        cues=[(0.0, n / fps, "")],
+                        cuts=[0],
+                        cut_secs=[0.0],
+                        caption_end=n,
+                    )
+                )
+                start += n
+                continue
+            default_lead = 0.0 if is_timeline else (0.1 if i == 0 else 1 / 30)
+            default_tail = 0.0 if is_timeline else (1.1 if last else 2 / 30)
+            lead = round(scene.get("lead_sec", default_lead) * fps)
+            tail = round(scene.get("tail_sec", default_tail) * fps)
+            default_hold = 0.0 if is_timeline else (0.6 if last else 0.0)
+            hold = min(tail, round(scene.get("caption_hold_sec", default_hold) * fps))
+            tighten_pauses = _resolve_bool_setting(scene, tts_cfg, "tighten_pauses", default_tighten)
+            use_voice_eq = _resolve_bool_setting(scene, tts_cfg, "voice_eq", default_eq)
             audio, cuts = _scene_audio(
                 scene,
                 project,
@@ -316,6 +520,8 @@ def build_paragraphs(
                 voicebox_url=voicebox_url,
                 tts_fallback=tts_fallback,
                 skip_probe=True,
+                tighten_pauses=tighten_pauses,
+                use_voice_eq=use_voice_eq,
             )
             n = max(
                 lead + math.ceil(len(audio) / frame) + tail,
@@ -328,17 +534,19 @@ def build_paragraphs(
                 float_master.write(take.astype("<f4", copy=False).tobytes())
             ends = cuts[1:] + [n - hold]
             cues = [
-                (a / fps, b / fps, c["sub"]) for a, b, c in zip(cuts, ends, scene["clauses"], strict=True)
+                (a / fps, b / fps, c.get("sub", "")) for a, b, c in zip(cuts, ends, clauses, strict=True)
             ]
             plans.append(
                 dict(
                     stage_idx=i,
                     scene_key=scene["key"],
                     start_frame=start,
+                    start_sec=round(start / fps, 6),
                     n_frames=n,
                     stage_sec=n / fps,
                     cues=cues,
                     cuts=cuts,
+                    cut_secs=[round(c / fps, 6) for c in cuts],
                     caption_end=n - hold,
                 )
             )
@@ -356,9 +564,10 @@ def subtitles(plans, fps):
     for p in plans:
         bounds = [*p["cuts"], p["caption_end"]]
         for j, (_, _, text) in enumerate(p["cues"]):
+            clean = text.replace("*", "").strip()
+            if not clean:
+                continue
             start = p["start_frame"] + bounds[j]
             end = p["start_frame"] + bounds[j + 1]
-            entries.append(
-                f"{len(entries) + 1}\n{stamp(start)} --> {stamp(end)}\n{text.replace('*', '')}\n\n"
-            )
+            entries.append(f"{len(entries) + 1}\n{stamp(start)} --> {stamp(end)}\n{clean}\n\n")
     return "".join(entries)

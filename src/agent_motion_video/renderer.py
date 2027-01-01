@@ -10,6 +10,7 @@ Supports:
 from __future__ import annotations
 
 import concurrent.futures
+import copy
 import json
 import os
 import platform
@@ -640,6 +641,9 @@ def render_project(
     voicebox_url: str | None = None,
     tts_fallback: str = "edge",
     scene_filter: str | None = None,
+    cache_dir: Path | None = None,
+    use_cache: bool = True,
+    manifest_override: dict | None = None,
 ) -> dict:
     """Render a manifest.json + studio.html project into a frame-exact H.264/AAC MP4."""
     t_start = time.time()
@@ -647,7 +651,11 @@ def render_project(
     out_mp4 = Path(out_mp4).resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = (
+        copy.deepcopy(manifest_override)
+        if manifest_override is not None
+        else json.loads(manifest_path.read_text(encoding="utf-8"))
+    )
     validate_studio(manifest)
     if quality is not None:
         apply_quality(manifest, quality)
@@ -908,33 +916,126 @@ def render_project(
         chunk_dir = scratch / "video_chunks"
         chunk_dir.mkdir(parents=True, exist_ok=True)
 
-        worker_tasks = [
-            {
-                "ffmpeg_exe": ffmpeg_exe,
-                "browser_exe": browser_exe,
-                "studio_html": str(studio_html),
-                "project_dir": str(project_dir),
-                "manifest": manifest,
-                "plan": plan,
-                "total_frames": total_frames,
-                "width": width,
-                "height": height,
-                "fps": fps,
-                "capture": effective_capture,
-                "supersample": effective_ss,
-                "jpeg_quality": jpeg_quality,
-                "crf": crf,
-                "chunk_mp4": str(chunk_dir / f"chunk_{plan['stage_idx']:02d}_{plan['scene_key']}.mp4"),
-            }
-            for plan in selected_plans
-        ]
+        from .scene_cache import (
+            SceneRenderCache,
+            compute_scene_cache_key,
+            default_scene_cache_dir,
+        )
 
-        max_w = max(1, min(effective_workers, len(worker_tasks)))
-        if max_w > 1:
-            with concurrent.futures.ProcessPoolExecutor(max_workers=max_w) as pool:
-                chunk_paths = list(pool.map(_render_stage_chunk_worker, worker_tasks))
-        else:
-            chunk_paths = [_render_stage_chunk_worker(t) for t in worker_tasks]
+        effective_cache_dir = (
+            Path(cache_dir).resolve()
+            if cache_dir is not None
+            else default_scene_cache_dir(project_dir)
+        )
+        scene_cache = SceneRenderCache(effective_cache_dir) if use_cache else None
+        hit_scenes: list[str] = []
+        miss_scenes: list[str] = []
+        saved_frames = 0
+        rendered_miss_frames = 0
+        chunk_slots: list[str | None] = [None] * len(selected_plans)
+        miss_indices: list[int] = []
+        miss_tasks: list[dict] = []
+        miss_cache_records: list[tuple[str, str, dict]] = []
+
+        for slot_idx, plan in enumerate(selected_plans):
+            sk = plan["scene_key"]
+            n_render_frames = int(plan["n_frames"]) + int(plan.get("tail_overlap_frames", 0))
+            chunk_mp4 = chunk_dir / f"chunk_{plan['stage_idx']:02d}_{sk}.mp4"
+            key_info: dict | None = None
+            cached_mp4: Path | None = None
+            if scene_cache is not None:
+                key_info = compute_scene_cache_key(
+                    manifest=manifest,
+                    plan=plan,
+                    studio_html=studio_html,
+                    project_dir=project_dir,
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    capture=effective_capture,
+                    supersample=effective_ss,
+                    crf=crf,
+                    jpeg_quality=jpeg_quality,
+                    total_frames=total_frames,
+                )
+                cached_mp4 = scene_cache.lookup(sk, key_info["digest"])
+
+            if cached_mp4 is not None:
+                shutil.copy2(cached_mp4, chunk_mp4)
+                chunk_slots[slot_idx] = str(chunk_mp4)
+                hit_scenes.append(sk)
+                saved_frames += n_render_frames
+            else:
+                miss_scenes.append(sk)
+                rendered_miss_frames += n_render_frames
+                miss_indices.append(slot_idx)
+                miss_tasks.append(
+                    {
+                        "ffmpeg_exe": ffmpeg_exe,
+                        "browser_exe": browser_exe,
+                        "studio_html": str(studio_html),
+                        "project_dir": str(project_dir),
+                        "manifest": manifest,
+                        "plan": plan,
+                        "total_frames": total_frames,
+                        "width": width,
+                        "height": height,
+                        "fps": fps,
+                        "capture": effective_capture,
+                        "supersample": effective_ss,
+                        "jpeg_quality": jpeg_quality,
+                        "crf": crf,
+                        "chunk_mp4": str(chunk_mp4),
+                    }
+                )
+                if key_info is not None:
+                    miss_cache_records.append(
+                        (
+                            sk,
+                            key_info["digest"],
+                            {
+                                "width": width,
+                                "height": height,
+                                "fps": fps,
+                                "n_frames": int(plan["n_frames"]),
+                                "tail_overlap_frames": int(plan.get("tail_overlap_frames", 0)),
+                                "capture": effective_capture,
+                                "crf": crf,
+                                "supersample": effective_ss,
+                                "scoped_shots": key_info["scoped_shots"],
+                            },
+                        )
+                    )
+
+        max_w = max(1, min(effective_workers, len(miss_tasks))) if miss_tasks else 1
+        if miss_tasks:
+            if max_w > 1:
+                with concurrent.futures.ProcessPoolExecutor(max_workers=max_w) as pool:
+                    rendered_miss_paths = list(pool.map(_render_stage_chunk_worker, miss_tasks))
+            else:
+                rendered_miss_paths = [_render_stage_chunk_worker(t) for t in miss_tasks]
+
+            for miss_i, (slot_idx, rendered_path) in enumerate(
+                zip(miss_indices, rendered_miss_paths, strict=True)
+            ):
+                chunk_slots[slot_idx] = rendered_path
+                if scene_cache is not None and miss_i < len(miss_cache_records):
+                    rec_sk, rec_digest, rec_meta = miss_cache_records[miss_i]
+                    scene_cache.store(rec_sk, rec_digest, Path(rendered_path), rec_meta)
+
+        chunk_paths = [cp for cp in chunk_slots if cp is not None]
+        total_scene_slots = len(selected_plans)
+        scene_cache_telemetry = {
+            "enabled": bool(use_cache),
+            "cache_dir": str(effective_cache_dir) if use_cache else None,
+            "hits": len(hit_scenes),
+            "misses": len(miss_scenes),
+            "hit_rate": round(len(hit_scenes) / max(1, total_scene_slots), 4),
+            "hit_scenes": hit_scenes,
+            "miss_scenes": miss_scenes,
+            "saved_frames": saved_frames,
+            "rendered_frames": rendered_miss_frames,
+        }
 
         if has_transitions:
             joined_mp4 = chunk_dir / "joined_transitions.mp4"
@@ -1141,6 +1242,7 @@ def render_project(
             "tts_voice": voice if uses_speech_service else None,
             "tts_rate": rate if uses_speech_service else None,
             **({"recorded_scenes": recordings if tts_mode != "silent" else 0} if paragraph else {}),
+            "scene_cache": scene_cache_telemetry,
             "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 3),
             "render_wall_sec": round(time.time() - t_start, 2),
         }

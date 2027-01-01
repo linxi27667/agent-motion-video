@@ -1,6 +1,6 @@
 """Zero-dependency stdio JSON-RPC 2.0 MCP Server for `agent-motion-video` (`amv mcp`).
 
-Exposes 12 curated Open Director tools with a compact, low-token JSON schema (<6 KB)
+Exposes 13 curated Open Director tools with a compact, low-token JSON schema (<10 KB)
 built strictly on the Python standard library (zero external MCP SDK required).
 """
 
@@ -40,6 +40,7 @@ from .recipes import (
     list_recipe_categories,
     list_recipes,
 )
+from .reframe import list_platform_profiles, reframe_project
 from .renderer import detect_environment, render_project
 from .reverse import reverse_video_to_manifest
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES
@@ -55,7 +56,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "amv_spec",
-        "description": "Return the Open Director v2.1 authoring contract (or opt-in mode/blank/legacy AMVKit contract).",
+        "description": "Return the Open Director v2.2 authoring contract (or opt-in mode/blank/legacy AMVKit contract).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -162,7 +163,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "amv_render",
-        "description": "Render full manifest or single scene slice to 1080p H.264/AAC MP4 with optional voice-only stem and parallel workers.",
+        "description": "Render full manifest or single scene slice to H.264/AAC MP4 with incremental scene render cache telemetry.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -182,8 +183,33 @@ TOOLS: list[dict[str, Any]] = [
                 "no_bgm": {"type": "boolean", "default": False},
                 "bgm_start": {"type": "number"},
                 "voice_only_out": {"type": "string"},
+                "use_cache": {"type": "boolean", "default": True},
+                "cache_dir": {"type": "string"},
             },
             "required": ["manifest", "out"],
+        },
+    },
+    {
+        "name": "amv_reframe",
+        "description": "Multi-aspect auto-reframe (16:9, 9:16 Douyin safe zones, 1:1, 3:4/4:3 cover stills) from one manifest without duplicating projects.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "manifest": {"type": "string"},
+                "out_dir": {"type": "string"},
+                "profiles": {"type": "string", "default": "bilibili_16x9,douyin_9x16,cover_3x4,cover_4x3"},
+                "list_profiles": {"type": "boolean", "default": False},
+                "cover_scene": {"type": "string"},
+                "cover_t": {"type": "number", "default": 0.55},
+                "safe_zone_overlay": {"type": "boolean", "default": False},
+                "stills_only": {"type": "boolean", "default": False},
+                "plan_only": {"type": "boolean", "default": False},
+                "emit_manifests": {"type": "boolean", "default": False},
+                "scale": {"type": "number", "default": 1.0},
+                "tts_mode": {"type": "string", "enum": ["edge", "voicebox", "auto", "silent"], "default": "edge"},
+                "use_cache": {"type": "boolean", "default": True},
+                "cache_dir": {"type": "string"},
+            },
         },
     },
     {
@@ -464,6 +490,27 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             voicebox_url=args.get("voicebox_url"),
             tts_fallback=str(args.get("tts_fallback", "edge")),
             scene_filter=args.get("scene"),
+            use_cache=bool(args.get("use_cache", True)),
+            cache_dir=Path(str(args["cache_dir"])) if args.get("cache_dir") else None,
+        )
+
+    if name == "amv_reframe":
+        if bool(args.get("list_profiles", False)):
+            return {"profiles": list_platform_profiles()}
+        return reframe_project(
+            manifest_path=Path(_require_str(args, "manifest")),
+            out_dir=Path(_require_str(args, "out_dir")),
+            profiles=args.get("profiles"),
+            cover_scene=args.get("cover_scene"),
+            cover_t=float(args.get("cover_t", 0.55)),
+            safe_zone_overlay=bool(args.get("safe_zone_overlay", False)),
+            stills_only=bool(args.get("stills_only", False)),
+            plan_only=bool(args.get("plan_only", False)),
+            emit_manifests=bool(args.get("emit_manifests", False)),
+            scale_override=float(args.get("scale", 1.0)),
+            tts_mode=str(args.get("tts_mode", "edge")),
+            use_cache=bool(args.get("use_cache", True)),
+            cache_dir=Path(str(args["cache_dir"])) if args.get("cache_dir") else None,
         )
 
     if name == "amv_recipes":

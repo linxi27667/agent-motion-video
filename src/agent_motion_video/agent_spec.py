@@ -85,8 +85,18 @@ def build_open_director_spec(topic: str = "", aspect: str = "16:9") -> dict:
             "amv soundtrack --manifest film/manifest.json --out-dir film/listen --tts-mode edge",
             "amv audit --manifest film/manifest.json --check-layout --check-motion",
             "amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png",
+            "amv reframe --manifest film/manifest.json --out-dir film/exports --profiles bilibili_16x9,douyin_9x16,cover_3x4,cover_4x3",
             "amv audit --video film/final.mp4",
         ],
+        "incremental_scene_cache": {
+            "default_dir": "<project>/.amv_cache/scenes",
+            "flags": ["--cache-dir <path>", "--no-cache"],
+            "behavior": "Content-addressed per-scene H.264 chunk caching with scoped shots.js hashing & lossless -c:v copy splice.",
+        },
+        "multi_aspect_reframe": {
+            "command": "amv reframe --manifest film/manifest.json --out-dir exports --profiles 16:9,9:16,cover_3x4,cover_4x3",
+            "profiles": ["bilibili_16x9", "douyin_9x16", "square_1x1", "cover_3x4", "cover_4x3", "cover_16x9"],
+        },
         "mcp_server": {
             "command": "amv mcp",
             "schema_stats": "amv mcp --schema-stats",

@@ -24,7 +24,7 @@ from agent_motion_video.renderer import detect_browser_executable
 
 
 def test_mcp_schema_budget_and_cli_stats(capsys: pytest.CaptureFixture[str]) -> None:
-    assert len(TOOLS) == 12
+    assert len(TOOLS) == 13
     sz = schema_size_bytes()
     # Keep MCP tool catalog compact and low-token (< 10 KB total).
     assert 1500 < sz < 10_000, f"Unexpected MCP schema size: {sz} bytes"
@@ -33,7 +33,7 @@ def test_mcp_schema_budget_and_cli_stats(capsys: pytest.CaptureFixture[str]) -> 
     assert stats["server"] == "agent-motion-video"
     assert stats["version"] == __version__
     assert stats["protocol_version"] == MCP_PROTOCOL_VERSION
-    assert stats["tool_count"] == 12
+    assert stats["tool_count"] == 13
     assert stats["schema_bytes"] == sz
 
     expected_tools = {
@@ -45,6 +45,7 @@ def test_mcp_schema_budget_and_cli_stats(capsys: pytest.CaptureFixture[str]) -> 
         "amv_soundtrack",
         "amv_audit",
         "amv_render",
+        "amv_reframe",
         "amv_recipes",
         "amv_reverse_plan",
         "amv_styleframes",
@@ -60,7 +61,7 @@ def test_mcp_schema_budget_and_cli_stats(capsys: pytest.CaptureFixture[str]) -> 
     doc = json.loads(capsys.readouterr().out)
     assert doc["version"] == __version__
     assert doc["recipe_count"] == 26
-    assert doc["mcp_tool_count"] == 12
+    assert doc["mcp_tool_count"] == 13
 
 
 def test_mcp_protocol_initialize_list_notifications_and_errors() -> None:
@@ -79,7 +80,7 @@ def test_mcp_protocol_initialize_list_notifications_and_errors() -> None:
 
     list_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert list_resp is not None
-    assert len(list_resp["result"]["tools"]) == 12
+    assert len(list_resp["result"]["tools"]) == 13
 
     # Unknown method returns JSON-RPC -32601
     unknown_method = handle_rpc_request({"jsonrpc": "2.0", "id": 3, "method": "resources/nonexistent"})
@@ -212,7 +213,22 @@ def test_mcp_tool_calls_open_director_end_to_end(tmp_path: Path) -> None:
     assert aud["passed"] is True
     assert aud["html_audit"]["passed"] is True
 
-    # 5. amv_render_3d dry-run check
+    # 5. amv_reframe (list_profiles + plan_only)
+    ref_list = _call("amv_reframe", {"list_profiles": True})
+    assert len(ref_list["profiles"]) == 6
+    ref_plan = _call(
+        "amv_reframe",
+        {
+            "manifest": str(m_path),
+            "out_dir": str(tmp_path / "mcp_reframe"),
+            "profiles": "16:9,9:16,3:4",
+            "plan_only": True,
+        },
+    )
+    assert ref_plan["plan_only"] is True
+    assert ref_plan["profiles"] == ["bilibili_16x9", "douyin_9x16", "cover_3x4"]
+
+    # 6. amv_render_3d dry-run check
     obj_path = tmp_path / "board.obj"
     obj_path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
     r3d = _call(
@@ -260,7 +276,7 @@ def test_mcp_serve_stdio_in_memory_and_subprocess_roundtrip() -> None:
     assert len(lines) == 3  # parse error + initialize + tools/list (notification produces no output)
     assert lines[0]["error"]["code"] == -32700
     assert lines[1]["result"]["serverInfo"]["version"] == __version__
-    assert len(lines[2]["result"]["tools"]) == 12
+    assert len(lines[2]["result"]["tools"]) == 13
 
     # Real CLI subprocess stdio roundtrip (`python -m agent_motion_video.cli mcp`)
     sub_in = "\n".join(
@@ -288,7 +304,7 @@ def test_mcp_serve_stdio_in_memory_and_subprocess_roundtrip() -> None:
     resps = [json.loads(ln) for ln in proc.stdout.strip().splitlines()]
     assert len(resps) == 3
     assert resps[0]["result"]["serverInfo"]["name"] == "agent-motion-video"
-    assert len(resps[1]["result"]["tools"]) == 12
+    assert len(resps[1]["result"]["tools"]) == 13
     call_data = json.loads(resps[2]["result"]["content"][0]["text"])
     assert call_data["total_recipes"] == 26
 

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>agent-motion-video v2.1.0 · Open Director WebGL2 &amp; Canvas Video Engine</title>
-<meta name="description" content="Zero-template Open Director motion video engine with hybrid timeline, real RMS sidechain ducking, AMV3D WebGL2 stage, 26 Canvas 2D cinema recipes, and zero-dependency stdio MCP server.">
+<title>agent-motion-video v2.2.0 · Open Director WebGL2 &amp; Canvas Video Engine</title>
+<meta name="description" content="Zero-template Open Director motion video engine with incremental scene render cache, multi-aspect platform reframe, hybrid timeline, RMS sidechain ducking, AMV3D WebGL2 stage, 26 cinema recipes, and zero-dependency stdio MCP server.">
 <style>
 :root {
   --bg: #F6F5F0;
@@ -334,10 +334,11 @@ footer {
     <a class="brand" href="#top">
       <span class="brand-mark">AMV</span>
       <span class="brand-name">agent-motion-video</span>
-      <span class="ver-chip num">v2.1.0</span>
+      <span class="ver-chip num">v2.2.0</span>
     </a>
     <nav class="nav-links" aria-label="Primary navigation">
       <a href="#architecture">Architecture</a>
+      <a href="#cache-reframe">Cache &amp; Reframe</a>
       <a href="#timeline">Hybrid Timeline</a>
       <a href="#audio">RMS Ducking</a>
       <a href="#stage3d">3D Stage</a>
@@ -345,7 +346,7 @@ footer {
       <a href="#quickstart">CLI &amp; MCP</a>
     </nav>
     <div class="top-actions">
-      <a class="btn" href="https://github.com/linxi27667/agent-motion-video/releases/tag/v2.1.0" target="_blank" rel="noopener">Release v2.1.0</a>
+      <a class="btn" href="https://github.com/linxi27667/agent-motion-video/releases/tag/v2.2.0" target="_blank" rel="noopener">Release v2.2.0</a>
       <a class="btn btn-primary" href="https://github.com/linxi27667/agent-motion-video" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
@@ -355,35 +356,35 @@ footer {
   <!-- HERO -->
   <section class="hero">
     <div class="container">
-      <span class="hero-kicker">OPEN DIRECTOR BASE · v2.1.0 · ZERO-CDN ENGINE</span>
+      <span class="hero-kicker">OPEN DIRECTOR BASE · v2.2.0 · SCENE CACHE + AUTO-REFRAME</span>
       <h1 class="hero-title">Compile Cinema-Grade Motion Videos Like Code — Without Template Lock-In.</h1>
       <p class="hero-sub">
         <strong>agent-motion-video</strong> separates creative direction (owned 100% by your AI director or engineer) from deterministic compilation.
-        Author raw HTML5 Canvas 2D, <code>AMV3D</code> WebGL2 shaders, native video tracks, and 26 cinema shot recipes on a hybrid timeline with real 48&nbsp;kHz RMS sidechain ducking, clip-aware layout gates, and a zero-dependency stdio MCP server.
+        Author raw HTML5 Canvas 2D, <code>AMV3D</code> WebGL2 shaders, native video tracks, and 26 cinema shot recipes on a hybrid timeline — now with <strong>content-addressed incremental scene caching</strong> (only re-render dirty scenes) and <strong>one-manifest multi-aspect platform reframe</strong> (<code>16:9</code>, <code>9:16</code> Douyin safe zones, <code>3:4</code>/<code>4:3</code> covers).
       </p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#quickstart">CLI &amp; MCP Quickstart</a>
+        <a class="btn" href="#cache-reframe">Cache &amp; Multi-Aspect Reframe</a>
         <a class="btn" href="#recipes">Browse 26 Shot Recipes</a>
-        <a class="btn" href="#timeline">Inspect Hybrid Timeline</a>
         <a class="btn" href="https://github.com/linxi27667/agent-motion-video/blob/main/docs/AGENT_DIRECTOR_CHARTER.md" target="_blank" rel="noopener">Open Director Charter</a>
       </div>
 
       <div class="kpi-strip">
         <div class="kpi-cell">
-          <div class="kpi-val pass num">26 Presets</div>
-          <div class="kpi-lbl">Zero-dep Canvas 2D recipes with typed parameter schemas</div>
+          <div class="kpi-val pass num">Incremental Cache</div>
+          <div class="kpi-lbl">Content-addressed per-scene SHA-256 chunks · lossless -c:v copy splice</div>
         </div>
         <div class="kpi-cell">
-          <div class="kpi-val num">12 MCP Tools</div>
-          <div class="kpi-lbl">Stdio JSON-RPC 2.0 server · 7.90 KB schema · zero SDK</div>
+          <div class="kpi-val num">13 MCP Tools</div>
+          <div class="kpi-lbl">Stdio JSON-RPC 2.0 server · 8.92 KB schema · zero external SDK</div>
         </div>
         <div class="kpi-cell">
-          <div class="kpi-val brass num">1080p 30/60fps</div>
-          <div class="kpi-lbl">Lossless PNG frame pipe · exact SRT + dry voice stem</div>
+          <div class="kpi-val brass num">6 Reframe Profiles</div>
+          <div class="kpi-lbl">16:9 Bilibili · 9:16 Douyin safe zones · 1:1 · 3:4 &amp; 4:3 covers</div>
         </div>
         <div class="kpi-cell">
-          <div class="kpi-val pass num">0 Chrome Lock</div>
-          <div class="kpi-lbl">True stage: open #gl-canvas + #hero-canvas + hybrid sync</div>
+          <div class="kpi-val pass num">26 Recipes</div>
+          <div class="kpi-lbl">Zero-dep Canvas 2D presets + AMV3D WebGL2 + RMS sidechain audio</div>
         </div>
       </div>
     </div>
@@ -522,6 +523,65 @@ footer {
               <span>Hard tech gates catch JS errors, broken A/V streams, &gt;0.5s drift, and unclipped offscreen text; CSS heuristics &amp; dramatic static holds report as advisories in <code>open</code> mode.</span>
             </li>
           </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 01B. INCREMENTAL SCENE CACHE & MULTI-ASPECT REFRAME (v2.2.0) -->
+  <section class="section" id="cache-reframe">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">01B / NEW IN v2.2.0 · INCREMENTAL SCENE CACHE &amp; MULTI-ASPECT AUTO-REFRAME</div>
+        <h2 class="sec-title">Edit 1 Scene Without Re-Rendering 9 Others — Ship 16:9, 9:16 &amp; Covers From One Manifest</h2>
+        <p class="sec-desc">
+          Two daily production bottlenecks eliminated: <code>scene_cache.py</code> hashes each scene's scoped <code>shots.js</code> body, manifest slice, cue timing, assets, and render flags for lossless <code>-c:v copy</code> splicing; <code>amv reframe</code> derives landscape, Douyin vertical safe-zone cuts, and 3:4/4:3 covers without duplicating projects.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="stage-frame">
+          <div class="stage-bar">
+            <span class="stage-title">MULTI-ASPECT SAFE-ZONE &amp; PLATFORM PROFILE PREVIEW</span>
+            <div class="tab-group" id="reframe-tabs">
+              <button class="tab-btn active" data-rf="bilibili_16x9" type="button">16:9 Bilibili</button>
+              <button class="tab-btn" data-rf="douyin_9x16" type="button">9:16 Douyin</button>
+              <button class="tab-btn" data-rf="cover_3x4" type="button">3:4 Cover</button>
+              <button class="tab-btn" data-rf="cover_4x3" type="button">4:3 Cover</button>
+            </div>
+          </div>
+          <div class="stage-body" style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;">
+            <svg id="reframe-svg" viewBox="0 0 560 310" width="100%" role="img" aria-label="Multi-aspect safe-zone preview"></svg>
+            <div class="telem-row" style="width:100%; grid-template-columns: repeat(4, minmax(0, 1fr));">
+              <div class="telem-cell"><div class="telem-k">profile</div><div class="telem-v cyan" id="rf-name">bilibili_16x9</div></div>
+              <div class="telem-cell"><div class="telem-k">resolution</div><div class="telem-v" id="rf-res">1920×1080</div></div>
+              <div class="telem-cell"><div class="telem-k">kind</div><div class="telem-v gold" id="rf-kind">video</div></div>
+              <div class="telem-cell"><div class="telem-k">subtitle</div><div class="telem-v accent" id="rf-sub">bottom 5.6%</div></div>
+            </div>
+          </div>
+          <div class="stage-foot">
+            <span id="rf-note">Clear top title margin &amp; bottom player scrub bar / subtitle zone.</span>
+            <code>amv reframe --profiles 16:9,9:16,3:4,4:3</code>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <h3 style="margin:0; font-size:16px; color:var(--ink);">Content-Addressed Scene Cache Telemetry</h3>
+          <p style="margin:0; font-size:13px; color:var(--ink-muted);">
+            Click any scene below to mark it dirty after a <code>shots.js</code> tweak — clean scenes hit <code>.amv_cache/scenes/</code> and splice losslessly with zero Chromium launches.
+          </p>
+          <div id="cache-scene-pills" style="display:grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap:6px;"></div>
+          <div class="spec-item" style="margin-top:4px;">
+            <strong id="cache-sim-summary">9 / 10 scenes CACHE HIT (90.0%) · 2,700 frames saved · 1 dirty scene re-rendered</strong>
+            <span>Lexical JS scoping hashes only the scene's own <code>window.shots[key]</code> body + shared preamble, with automatic fallback on cross-scene calls or global progress bars.</span>
+          </div>
+          <div class="code-box">
+            <pre class="code-pre" style="font-size:11.5px; padding:10px 12px;"># Automatic cache (default: &lt;project&gt;/.amv_cache/scenes)
+uv run amv render --manifest film/manifest.json --out film/final.mp4
+# Custom cache path or force full cold re-render
+uv run amv render --manifest film/manifest.json --out film/final.mp4 --cache-dir ./.cache
+uv run amv render --manifest film/manifest.json --out film/final.mp4 --no-cache</pre>
+          </div>
         </div>
       </div>
     </div>
@@ -839,7 +899,7 @@ footer {
         <div class="sec-num">06 / CLI &amp; ZERO-DEPENDENCY STDIO MCP SERVER</div>
         <h2 class="sec-title">Drop Into Any AI Coding Agent in One Command</h2>
         <p class="sec-desc">
-          <code>amv mcp</code> implements JSON-RPC 2.0 over stdio using strictly the Python standard library — 12 curated Open Director tools in just <strong>8,088 bytes (7.90 KB)</strong> so agents keep maximum context budget for creative direction.
+          <code>amv mcp</code> implements JSON-RPC 2.0 over stdio using strictly the Python standard library — 13 curated Open Director tools in just <strong>9,132 bytes (8.92 KB)</strong> so agents keep maximum context budget for creative direction.
         </p>
       </div>
 
@@ -874,7 +934,8 @@ footer {
             <tr><td class="mono"><strong>amv_probe</strong></td><td class="mono">manifest, out</td><td>Render targeted keyframes by <code>frames</code>, <code>scene</code>+<code>samples</code>, or film timestamps <code>at</code>.</td></tr>
             <tr><td class="mono"><strong>amv_soundtrack</strong></td><td class="mono">manifest, out_dir</td><td>Build <code>mix.wav</code>, <code>voice.wav</code>, <code>captions.srt</code>, and <code>timeline.json</code> with RMS ducking &amp; SFX.</td></tr>
             <tr><td class="mono"><strong>amv_audit</strong></td><td class="mono">manifest | html | video</td><td>Tiered HTML anti-slop, headless clip-aware layout/motion/cinema gates, and MP4 stream/AV-sync audit.</td></tr>
-            <tr><td class="mono"><strong>amv_render</strong></td><td class="mono">manifest, out</td><td>Render full film or single-scene slice (<code>scene</code>) to 1080p H.264/AAC MP4 + optional dry stem.</td></tr>
+            <tr><td class="mono"><strong>amv_render</strong></td><td class="mono">manifest, out</td><td>Render full film or single-scene slice (<code>scene</code>) with content-addressed incremental <code>scene_cache</code> telemetry.</td></tr>
+            <tr><td class="mono"><strong>amv_reframe</strong></td><td class="mono">manifest, out_dir</td><td>Auto-reframe one manifest into <code>16:9</code>, <code>9:16</code> Douyin safe-zone video, <code>1:1</code>, and <code>3:4</code>/<code>4:3</code> cover stills.</td></tr>
             <tr><td class="mono"><strong>amv_recipes</strong></td><td class="mono">—</td><td>Query 26 Canvas 2D shot recipes, typed parameter schemas, categories, and 4-stage promo arc.</td></tr>
             <tr><td class="mono"><strong>amv_reverse_plan</strong></td><td class="mono">video, out</td><td>Decompose a reference MP4 (FFmpeg + NumPy) into shot cuts, provenance &amp; editable <code>manifest.json</code>.</td></tr>
             <tr><td class="mono"><strong>amv_styleframes</strong></td><td class="mono">manifest, out</td><td>Render high-resolution art-direction styleframes contact grid across all scenes.</td></tr>
@@ -889,7 +950,7 @@ footer {
 <footer>
   <div class="container footer-inner">
     <div>
-      <strong>agent-motion-video v2.1.0</strong> · MIT License · Offline Zero-CDN GitHub Pages Showcase
+      <strong>agent-motion-video v2.2.0</strong> · MIT License · Offline Zero-CDN GitHub Pages Showcase
     </div>
     <div class="footer-links">
       <a href="https://github.com/linxi27667/agent-motion-video" target="_blank" rel="noopener">Repository</a>
@@ -1231,21 +1292,23 @@ footer {
   // 6. CLI & MCP Quickstart Tabs
   const qsData = {
     cli: {
-      label: "OPEN DIRECTOR v2.1 WORKFLOW (ZERO-TEMPLATE)",
+      label: "OPEN DIRECTOR v2.2 WORKFLOW (SCENE CACHE + AUTO-REFRAME)",
       code: `uv sync --locked --dev
 uv run amv doctor
 uv run amv spec
 uv run amv author --dir film --title "Hardware Teardown"
 uv run amv timeline --manifest film/manifest.json --out film/timeline.json --tts-mode silent
 uv run amv probe --manifest film/manifest.json --scene opening --samples 4 --out film/probe.jpg
-uv run amv render --manifest film/manifest.json --scene opening --out film/opening.mp4 --tts-mode silent
 uv run amv soundtrack --manifest film/manifest.json --out-dir film/listen --tts-mode edge
 uv run amv audit --manifest film/manifest.json --check-layout --check-motion
-uv run amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png`,
+# Content-addressed incremental scene render cache (only dirty scenes re-render)
+uv run amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png
+# Multi-aspect auto-reframe (16:9 Bilibili + 9:16 Douyin safe zones + 3:4 / 4:3 covers)
+uv run amv reframe --manifest film/manifest.json --out-dir film/exports --profiles bilibili_16x9,douyin_9x16,cover_3x4,cover_4x3`,
     },
     mcp: {
-      label: "ZERO-DEPENDENCY STDIO MCP SERVER (CLAUDE / CURSOR / CODEX / ANTIGRAVITY)",
-      code: `# Inspect compact schema budget (12 tools · 8,088 B / 7.90 KB)
+      label: "ZERO-DEPENDENCY STDIO MCP SERVER (13 TOOLS · 8.92 KB)",
+      code: `# Inspect compact schema budget (13 tools · 9,132 B / 8.92 KB)
 uv run amv mcp --schema-stats
 
 # Add to your MCP client configuration (mcp.json / claude_desktop_config.json):
@@ -1292,6 +1355,71 @@ uv run amv render-3d --model board.glb --out ./film/orbit.mp4 --camera turntable
     setTimeout(() => { btn.textContent = "Copy"; }, 1400);
   });
   renderQs();
+
+  // 7. v2.2.0 Interactive Reframe Safe-Zone Preview & Scene Cache Simulator
+  const rfProfiles = {
+    bilibili_16x9: { w: 1920, h: 1080, aspect: "16:9", kind: "video", sub: "bottom 5.6%", top: 0.06, bottom: 0.13, left: 0.05, right: 0.05, note: "Clear top title margin & bottom player scrub bar / subtitle zone." },
+    douyin_9x16: { w: 1080, h: 1920, aspect: "9:16", kind: "video", sub: "bottom 20.5% · R 16%", top: 0.13, bottom: 0.24, left: 0.06, right: 0.16, note: "Protects Douyin/Shorts top search bar (13%), right icon rail (16%), and bottom caption drawer (24%)." },
+    cover_3x4: { w: 1200, h: 1600, aspect: "3:4", kind: "still", sub: "disabled (clean cover)", top: 0.08, bottom: 0.12, left: 0.06, right: 0.06, note: "3:4 vertical portrait thumbnail avoiding Xiaohongshu / Douyin card corner badges." },
+    cover_4x3: { w: 1600, h: 1200, aspect: "4:3", kind: "still", sub: "disabled (clean cover)", top: 0.07, bottom: 0.11, left: 0.05, right: 0.05, note: "4:3 editorial cover frame with bottom-right duration pill clearance." },
+  };
+  function drawReframe(key) {
+    const p = rfProfiles[key];
+    if (!p) return;
+    const svg = document.getElementById("reframe-svg");
+    const maxW = 460, maxH = 268;
+    const scale = Math.min(maxW / p.w, maxH / p.h);
+    const dw = p.w * scale, dh = p.h * scale;
+    const ox = (560 - dw) / 2, oy = (310 - dh) / 2;
+    const tH = dh * p.top, bH = dh * p.bottom, lW = dw * p.left, rW = dw * p.right;
+    const sx = ox + lW, sy = oy + tH, sw = dw - lW - rW, sh = dh - tH - bH;
+    svg.innerHTML =
+      `<rect x="${ox.toFixed(1)}" y="${oy.toFixed(1)}" width="${dw.toFixed(1)}" height="${dh.toFixed(1)}" rx="5" fill="#121A24" stroke="#475569" stroke-width="1.5"/>` +
+      `<rect x="${ox.toFixed(1)}" y="${oy.toFixed(1)}" width="${dw.toFixed(1)}" height="${tH.toFixed(1)}" fill="rgba(217,119,6,0.20)"/>` +
+      `<rect x="${ox.toFixed(1)}" y="${(oy + dh - bH).toFixed(1)}" width="${dw.toFixed(1)}" height="${bH.toFixed(1)}" fill="rgba(220,38,38,0.20)"/>` +
+      `<rect x="${(ox + dw - rW).toFixed(1)}" y="${sy.toFixed(1)}" width="${rW.toFixed(1)}" height="${sh.toFixed(1)}" fill="rgba(220,38,38,0.22)"/>` +
+      `<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${sw.toFixed(1)}" height="${sh.toFixed(1)}" fill="rgba(63,211,148,0.08)" stroke="#3FD394" stroke-width="1.8" stroke-dasharray="5 3"/>` +
+      `<text x="${(sx + sw / 2).toFixed(1)}" y="${(sy + sh / 2 - 6).toFixed(1)}" text-anchor="middle" fill="#E6FFF2" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700">SAFE STAGE · ${p.aspect}</text>` +
+      `<text x="${(sx + sw / 2).toFixed(1)}" y="${(sy + sh / 2 + 12).toFixed(1)}" text-anchor="middle" fill="#9BB5CE" font-family="ui-monospace,Consolas,monospace" font-size="10.5">${p.w}×${p.h} (${p.kind})</text>`;
+    document.getElementById("rf-name").textContent = key;
+    document.getElementById("rf-res").textContent = `${p.w}×${p.h}`;
+    document.getElementById("rf-kind").textContent = p.kind;
+    document.getElementById("rf-sub").textContent = p.sub;
+    document.getElementById("rf-note").textContent = p.note;
+  }
+  document.getElementById("reframe-tabs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-rf]");
+    if (!btn) return;
+    document.querySelectorAll("#reframe-tabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    drawReframe(btn.dataset.rf);
+  });
+  drawReframe("bilibili_16x9");
+
+  const dirtySet = new Set([6]); // scene 07 dirty by default
+  const pillWrap = document.getElementById("cache-scene-pills");
+  function renderCacheSim() {
+    pillWrap.innerHTML = "";
+    for (let i = 0; i < 10; i++) {
+      const dirty = dirtySet.has(i);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill";
+      b.style.cssText = dirty
+        ? "background:#FEF2F2;border-color:#F7C6C4;color:#B42318;font-family:var(--mono);font-size:11px;padding:6px 4px;"
+        : "background:#EAF5EF;border-color:#B5DCC8;color:#0E6B47;font-family:var(--mono);font-size:11px;padding:6px 4px;";
+      b.textContent = `S${String(i + 1).padStart(2, "0")} ${dirty ? "MISS" : "HIT"}`;
+      b.addEventListener("click", () => {
+        if (dirtySet.has(i)) dirtySet.delete(i); else dirtySet.add(i);
+        renderCacheSim();
+      });
+      pillWrap.appendChild(b);
+    }
+    const misses = dirtySet.size;
+    const hits = 10 - misses;
+    document.getElementById("cache-sim-summary").textContent =
+      `${hits} / 10 scenes CACHE HIT (${(hits * 10).toFixed(1)}%) · ${(hits * 300).toLocaleString()} frames saved · ${misses} dirty scene${misses === 1 ? "" : "s"} re-rendered`;
+  }
+  renderCacheSim();
 })();
 </script>
 </body>

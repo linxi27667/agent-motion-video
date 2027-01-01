@@ -1,7 +1,7 @@
 # agent-motion-video
 
 [![CI](https://github.com/linxi27667/agent-motion-video/actions/workflows/ci.yml/badge.svg)](https://github.com/linxi27667/agent-motion-video/actions/workflows/ci.yml)
-[![Release v2.1.0](https://img.shields.io/badge/Release-v2.1.0-0E6B47.svg)](https://github.com/linxi27667/agent-motion-video/releases/tag/v2.1.0)
+[![Release v2.2.0](https://img.shields.io/badge/Release-v2.2.0-0E6B47.svg)](https://github.com/linxi27667/agent-motion-video/releases/tag/v2.2.0)
 [![Pages Showcase](https://img.shields.io/badge/Showcase-GitHub%20Pages-9A5B13.svg)](https://linxi27667.github.io/agent-motion-video/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-1677FF.svg)](pyproject.toml)
@@ -11,9 +11,12 @@
 
 > **在线离线双用展示页（Zero-CDN GitHub Pages）**：[https://linxi27667.github.io/agent-motion-video/](https://linxi27667.github.io/agent-motion-video/)（源码见 [`docs/index.html`](docs/index.html)，内含交互式混合时间轴拖动器、RMS 闪避包络曲线、3D 投影演示与 26 套镜头配方检索目录）。
 
-## v2.1.0 Open Director · Stdio MCP Server · 26 套电影镜头配方
+## v2.2.0 Incremental Scene Render Cache · Multi-Aspect Auto-Reframe · 13 Stdio MCP Tools
 
-详见 [`docs/AGENT_DIRECTOR_CHARTER.md`](docs/AGENT_DIRECTOR_CHARTER.md) 与 [`AGENTS.md`](AGENTS.md)。默认入口彻底去模板化，把构图、色彩、运镜、Shader、节奏和声音 100% 交还给 AI 导演，引擎只提供 **真舞台 · 真时钟 · 真混音 · 真眼 · 真闸**，并在 v2.1.0 新增**零外部 SDK 依赖的 Stdio MCP Server** 与 **26 套带参数 Schema 的 Open Director 镜头配方**：
+详见 [`docs/AGENT_DIRECTOR_CHARTER.md`](docs/AGENT_DIRECTOR_CHARTER.md) 与 [`AGENTS.md`](AGENTS.md)。默认入口彻底去模板化，把构图、色彩、运镜、Shader、节奏和声音 100% 交还给 AI 导演，引擎只提供 **真舞台 · 真时钟 · 真混音 · 真眼 · 真闸**，并在 **v2.2.0** 攻克日常高频迭代与多平台分发两大瓶颈：
+
+1. **内容寻址增量场景渲染缓存（`scene_cache.py` / `--cache-dir` / `--no-cache`）**：按每幕 Manifest 切片、音频/字幕时序、词法隔离的 `shots.js` 单幕函数体、`studio.html` 及引用素材计算 SHA-256 指纹；10 幕大片修改 1 幕后重渲染仅重跑脏幕，其余干净幕直接通过 FFmpeg `-c:v copy` 无损拼接，并在 CLI / MCP JSON 输出完整 `scene_cache` 命中率与省帧遥测。
+2. **一稿多端自适应重构图与封面提取（`reframe.py` / `amv reframe` / `amv_reframe`）**：从同一份 Open Director `manifest.json` 零拷贝直出 **`16:9`（1920×1080 B站/YouTube）**、**`9:16`（1080×1920 抖音/Shorts，含顶栏/右侧交互列/底部文案安全区与可选 `--safe-zone-overlay` 预览辅助线）**、**`1:1` 方形** 及 **`3:4` / `4:3` / `16:9` 高清封面静帧**，无需复制工程目录。
 
 ```powershell
 uv sync --locked --dev
@@ -26,13 +29,16 @@ uv run amv probe --manifest film/manifest.json --scene opening --samples 4 --out
 uv run amv render --manifest film/manifest.json --scene opening --out film/opening.mp4 --tts-mode silent
 uv run amv soundtrack --manifest film/manifest.json --out-dir film/listen --tts-mode edge
 uv run amv audit --manifest film/manifest.json --check-layout --check-motion
+# 增量场景缓存渲染（自动跳过未改动幕，可指定 --cache-dir 或 --no-cache 强制全渲）
 uv run amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png
+# 一稿多端自适应重构图（16:9 + 9:16 抖音安全区 + 3:4 / 4:3 封面静帧）
+uv run amv reframe --manifest film/manifest.json --out-dir film/exports --profiles bilibili_16x9,douyin_9x16,cover_3x4,cover_4x3
 uv run amv audit --video film/final.mp4
 ```
 
-### 1) 零依赖 Stdio MCP Server（`amv mcp`）
+### 1) 零依赖 Stdio MCP Server（`amv mcp` · 13 工具）
 
-基于纯 Python 标准库实现的 JSON-RPC 2.0 Stdio MCP 服务（协议版本 `2024-11-05`），暴露 **12 个精选 Open Director 工具**，总 Schema 仅 **8,088 B（7.90 KB / ~2,022 tokens）**，可直接接入 Claude Code / Cursor / Codex / Antigravity：
+基于纯 Python 标准库实现的 JSON-RPC 2.0 Stdio MCP 服务（协议版本 `2024-11-05`），暴露 **13 个精选 Open Director 工具**，总 Schema 仅 **9,132 B（8.92 KB / ~2,283 tokens）**，可直接接入 Claude Code / Cursor / Codex / Antigravity：
 
 ```json
 {
@@ -45,7 +51,7 @@ uv run amv audit --video film/final.mp4
 }
 ```
 
-- **12 个精选工具**：`amv_doctor`、`amv_spec`、`amv_author`、`amv_timeline`、`amv_probe`、`amv_soundtrack`、`amv_audit`、`amv_render`、`amv_recipes`、`amv_reverse_plan`、`amv_styleframes`、`amv_render_3d`。
+- **13 个精选工具**：`amv_doctor`、`amv_spec`、`amv_author`、`amv_timeline`、`amv_probe`、`amv_soundtrack`、`amv_audit`、`amv_render`（支持 `use_cache`/`cache_dir` 增量缓存遥测）、`amv_reframe`（多比例视频与封面一键导出）、`amv_recipes`、`amv_reverse_plan`、`amv_styleframes`、`amv_render_3d`。
 - 运行 `uv run amv mcp --schema-stats` 可随时查验工具列表与 Schema 字节预算。
 
 ### 2) Open Director 核心底座与 26 套高工艺镜头配方
@@ -224,14 +230,15 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
 | 命令 | 用途 |
 | :--- | :--- |
 | `detect` / `doctor` | 检查 FFmpeg、渲染浏览器、中文字体、Voicebox、Blender、配方数与 MCP Schema 预算 |
-| `mcp` | 启动零依赖 Stdio JSON-RPC 2.0 MCP 服务（12 个精选工具，`--schema-stats` 查字节预算） |
+| `mcp` | 启动零依赖 Stdio JSON-RPC 2.0 MCP 服务（13 个精选工具，`--schema-stats` 查字节预算） |
+| `reframe` | 一稿多端自适应重构图（`16:9` B站/YouTube、`9:16` 抖音安全区、`1:1`、`3:4`/`4:3` 封面静帧，支持 `--safe-zone-overlay` / `--plan-only` / `--stills-only`） |
 | `timeline` / `probe` | 无浏览器解析混合时间轴 / 定点抽帧预览（`--frames`、`--scene`、`--at`、`--grid`） |
 | `author` / `init` | 创建教程、空白电影、三模式样片或原创工作室 / 内置主题演示 |
 | `modes` / `showcase` | 列出电影模式 / 导出离线可切换放映室 HTML |
 | `soundtrack` | 教程工程先试听，导出 `mix.wav`、`voice.wav`、`captions.srt` 与 `timeline.json` |
 | `styleframes` | 秒级导出各幕定妆静帧，先审美术再花时间全片渲染 |
 | `audit` / `contact-sheet` | 检查 JS 报错、字幕行数、文字压框、低动效与成片流规格（支持 `--check-cinema` 软提示）/ 导出关键帧拼图 |
-| `render` | 逐帧渲染 1080p H.264 + AAC 成片，支持 `--voice-only-out`、`--quality draft\|fine`、`--tts-mode edge\|voicebox\|auto\|silent` 与多进程并行 |
+| `render` | 逐帧渲染 1080p/4K H.264 + AAC 成片，内置内容寻址增量场景缓存（`--cache-dir` / `--no-cache`），支持 `--voice-only-out`、`--quality draft\|fine`、`--tts-mode edge\|voicebox\|auto\|silent` 与多进程并行 |
 | `footage` | 实拍素材剪辑原语（`probe` / `trim` / `concat` / `grade` / `align-audio` / `compose` / `render-edl`），支持变速、30ms 防爆音淡入淡出、自动调色、代码动效叠加与 `-14 LUFS` 响度规范 |
 | `reverse` | 参考视频逐镜头逆向拆解（纯 FFmpeg + NumPy），输出可编辑的 `amv-studio-1` `manifest.json` 骨架、节奏报告与可选 `shots.js` |
 | `recipes` | 浏览内置 26 套零依赖 Canvas 2D 镜头配方与参数 Schema，以及 4 段 `promo-energy-arc` 节奏模板（`list` / `show` / `arc` / `categories`） |

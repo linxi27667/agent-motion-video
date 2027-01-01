@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-motion-video"
-version = "2.1.0"
-description = "Open Director WebGL2 & Canvas video engine with hybrid timeline, RMS ducking, 26 cinema recipes, stdio MCP server, and FFmpeg export."
+version = "2.2.0"
+description = "Open Director WebGL2 & Canvas video engine with incremental scene render cache, multi-aspect platform reframe, hybrid timeline, RMS ducking, 26 cinema recipes, stdio MCP server, and FFmpeg export."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

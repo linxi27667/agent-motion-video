@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 from .agent_spec import build_agent_authoring_spec
 from .audit import (
@@ -97,7 +97,27 @@ from .recipes import (
     list_recipe_categories,
     list_recipes,
 )
+from .reframe import (
+    DEFAULT_REFRAME_PROFILES,
+    PLATFORM_PROFILES,
+    PROFILE_ALIASES,
+    PlatformProfile,
+    SafeZoneSpec,
+    build_reframed_manifest,
+    extract_cover_stills,
+    list_platform_profiles,
+    parse_profile_list,
+    reframe_project,
+    resolve_platform_profile,
+)
 from .reverse import analyze_video, build_manifest_skeleton, reverse_video_to_manifest
+from .scene_cache import (
+    SCENE_CACHE_VERSION,
+    SceneRenderCache,
+    compute_scene_cache_key,
+    default_scene_cache_dir,
+    extract_scene_shots_scope,
+)
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, scaffold_project
 from .tts_provider import (
     DEFAULT_VOICEBOX_URL,
@@ -128,6 +148,7 @@ __all__ = [
     "DEFAULT_BEAT_SEC",
     "DEFAULT_BUNDLED_BGM_PATH",
     "DEFAULT_RATE",
+    "DEFAULT_REFRAME_PROFILES",
     "DEFAULT_SAMPLE_RATE",
     "DEFAULT_VOICE",
     "DEFAULT_VOICEBOX_URL",
@@ -136,10 +157,16 @@ __all__ = [
     "MCP_TOOLS",
     "NARRATIVE_ARCHETYPES",
     "PALETTE_SCENE_CATALOG",
+    "PLATFORM_PROFILES",
+    "PROFILE_ALIASES",
     "PROMO_ENERGY_ARC",
+    "PlatformProfile",
     "RECIPE_CATEGORIES",
     "RecipeParam",
+    "SCENE_CACHE_VERSION",
     "SHOT_RECIPES",
+    "SafeZoneSpec",
+    "SceneRenderCache",
     "SUPPORTED_3D_FORMATS",
     "SUPPORTED_ASPECTS",
     "SUPPORTED_CAMERA_PRESETS",
@@ -168,11 +195,16 @@ __all__ = [
     "build_beat_grid",
     "build_manifest_skeleton",
     "build_promo_arc_plan",
+    "build_reframed_manifest",
     "composite_overlays",
+    "compute_scene_cache_key",
     "concat_clips",
+    "default_scene_cache_dir",
     "detect_blender",
     "dispatch_mcp_tool",
     "estimate_speaking_duration",
+    "extract_cover_stills",
+    "extract_scene_shots_scope",
     "format_paced_tts_text",
     "generate_contact_sheet",
     "generate_studio_bpy_script",
@@ -181,10 +213,12 @@ __all__ = [
     "get_recipe",
     "group_subtitles",
     "handle_rpc_request",
+    "list_platform_profiles",
     "list_recipe_categories",
     "list_recipes",
     "list_voicebox_voices",
     "mix_narration_and_bgm",
+    "parse_profile_list",
     "parse_transition_spec",
     "parse_video_spec",
     "polish_voice_master_wav",
@@ -192,10 +226,12 @@ __all__ = [
     "probe_clip_info",
     "probe_voicebox",
     "recommend_scene_direction",
+    "reframe_project",
     "render_3d_studio",
     "render_edl",
     "render_styleframes",
     "resolve_auto_palette",
+    "resolve_platform_profile",
     "resolve_timeline_plan",
     "resolve_tts_backend",
     "reverse_video_to_manifest",

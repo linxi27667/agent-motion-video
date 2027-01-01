@@ -203,6 +203,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument(
         "--voice-only-out", default=None, type=Path, help="Optional voice-only MP4 stem output."
     )
+    p_render.add_argument(
+        "--cache-dir",
+        default=None,
+        type=Path,
+        help="Optional directory for content-addressed per-scene render cache (default: <project>/.amv_cache/scenes).",
+    )
+    p_render.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable content-addressed scene render cache and force full re-render.",
+    )
 
     # 7. audit
     p_audit = sub.add_parser(
@@ -490,7 +501,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_3d.add_argument("--dry-run", action="store_true")
     p_3d.add_argument("--fallback-webgl", action="store_true")
 
-    # 16. mcp (zero-dependency stdio JSON-RPC 2.0 MCP Server)
+    # 16. reframe (multi-aspect auto-reframe & platform export profiles)
+    p_ref = sub.add_parser(
+        "reframe",
+        help="Export 16:9 (Bilibili/YouTube), 9:16 (Douyin/Shorts with safe zones), 1:1, and 3:4/4:3 cover stills from one manifest.",
+    )
+    p_ref.add_argument("--manifest", default=None, type=Path, help="Path to source manifest.json.")
+    p_ref.add_argument("--out-dir", default=None, type=Path, help="Output directory for reframed MP4s and cover stills.")
+    p_ref.add_argument(
+        "--profiles",
+        default="bilibili_16x9,douyin_9x16,cover_3x4,cover_4x3",
+        help="Comma-separated platform profiles or aspect aliases (e.g. '16:9,9:16,cover_3x4,cover_4x3').",
+    )
+    p_ref.add_argument("--list-profiles", action="store_true", help="List all built-in platform profiles and exit.")
+    p_ref.add_argument("--cover-scene", default=None, help="Scene key used for cover still extraction (default: cover=true or first scene).")
+    p_ref.add_argument("--cover-t", default=0.55, type=float, help="Normalized scene time [0..1] for cover still extraction (default 0.55).")
+    p_ref.add_argument("--safe-zone-overlay", action="store_true", help="Draw platform safe-zone guide overlays for QA preview.")
+    p_ref.add_argument("--stills-only", action="store_true", help="Export only cover still PNGs across all selected profiles.")
+    p_ref.add_argument("--plan-only", action="store_true", help="Compute reframed dimensions, safe zones, and output plan without rendering.")
+    p_ref.add_argument("--emit-manifests", action="store_true", help="Write standalone reframed manifest_<profile>.json files into --out-dir.")
+    p_ref.add_argument("--extract-video-covers", action="store_true", help="Also extract cover PNG stills for every selected video profile.")
+    p_ref.add_argument("--scale", default=1.0, type=float, help="Optional resolution scale multiplier (e.g. 0.5 for fast draft previews).")
+    p_ref.add_argument("--fps", default=None, type=int)
+    p_ref.add_argument("--no-bgm", action="store_true")
+    p_ref.add_argument("--tts-mode", choices=["edge", "voicebox", "auto", "silent"], default="edge")
+    p_ref.add_argument("--voicebox-url", default=None)
+    p_ref.add_argument("--tts-fallback", choices=["edge", "silent", "none"], default="edge")
+    p_ref.add_argument("--quality", choices=["draft", "fine"], default=None)
+    p_ref.add_argument("--capture", choices=["png", "jpeg"], default=None)
+    p_ref.add_argument("--supersample", default=None, type=float)
+    p_ref.add_argument("--workers", default=None, type=int)
+    p_ref.add_argument("--cache-dir", default=None, type=Path)
+    p_ref.add_argument("--no-cache", action="store_true")
+
+    # 17. mcp (zero-dependency stdio JSON-RPC 2.0 MCP Server)
     p_mcp = sub.add_parser(
         "mcp",
         help="Start zero-dependency stdio JSON-RPC 2.0 MCP server exposing curated Open Director tools.",
@@ -686,6 +730,8 @@ def main(argv: list[str] | None = None) -> int:
             voicebox_url=args.voicebox_url,
             tts_fallback=args.tts_fallback,
             scene_filter=args.scene,
+            cache_dir=args.cache_dir,
+            use_cache=not args.no_cache,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -943,6 +989,44 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 2 if result.get("status") == "blender_missing" else 0
+
+    if args.command == "reframe":
+        from .reframe import list_platform_profiles, reframe_project
+
+        if args.list_profiles:
+            print(json.dumps({"profiles": list_platform_profiles()}, ensure_ascii=False, indent=2))
+            return 0
+        if args.manifest is None or args.out_dir is None:
+            parser.error("reframe requires --manifest and --out-dir (or pass --list-profiles)")
+        try:
+            result = reframe_project(
+                manifest_path=args.manifest,
+                out_dir=args.out_dir,
+                profiles=args.profiles,
+                cover_scene=args.cover_scene,
+                cover_t=args.cover_t,
+                safe_zone_overlay=args.safe_zone_overlay,
+                stills_only=args.stills_only,
+                plan_only=args.plan_only,
+                emit_manifests=args.emit_manifests,
+                extract_video_covers=args.extract_video_covers,
+                scale_override=args.scale,
+                fps_override=args.fps,
+                no_bgm=args.no_bgm,
+                tts_mode=args.tts_mode,
+                capture=args.capture,
+                supersample=args.supersample,
+                workers=args.workers,
+                quality=args.quality,
+                use_cache=not args.no_cache,
+                cache_dir=args.cache_dir,
+                voicebox_url=args.voicebox_url,
+                tts_fallback=args.tts_fallback,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     if args.command == "mcp":
         from .mcp_server import get_schema_stats, serve_stdio

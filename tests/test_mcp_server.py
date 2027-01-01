@@ -60,7 +60,7 @@ def test_mcp_schema_budget_and_cli_stats(capsys: pytest.CaptureFixture[str]) -> 
     assert cli_main(["doctor"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["version"] == __version__
-    assert doc["recipe_count"] == 26
+    assert doc["recipe_count"] == 32
     assert doc["mcp_tool_count"] == 13
 
 
@@ -145,21 +145,21 @@ def test_mcp_tool_calls_open_director_end_to_end(tmp_path: Path) -> None:
     doc = _call("amv_doctor", {})
     assert doc["version"] == __version__
     assert doc["ffmpeg_available"] is True
-    assert doc["recipe_count"] == 26
+    assert doc["recipe_count"] == 32
 
     # 2. amv_spec (Open Director default)
     spec = _call("amv_spec", {"topic": "Hardware Showcase"})
     assert spec["profile"] == "open"
     assert spec["sync_mode"] == "timeline"
-    assert spec["recipe_catalog"]["count"] == 26
+    assert spec["recipe_catalog"]["count"] == 32
 
     # 3. amv_recipes (list, show, categories, arc)
     rec_list = _call("amv_recipes", {"action": "list", "category": "hardware"})
-    assert rec_list["count"] == 3
+    assert rec_list["count"] == 6
     rec_show = _call("amv_recipes", {"action": "show", "name": "hardware_teardown_callout"})
     assert "explodeSpread" in rec_show["params"]
     rec_cats = _call("amv_recipes", {"action": "categories"})
-    assert rec_cats["total_recipes"] == 26
+    assert rec_cats["total_recipes"] == 32
     rec_arc = _call("amv_recipes", {"action": "arc", "duration": 40.0, "fps": 30})
     assert rec_arc["total_frames"] == 1200
 
@@ -306,7 +306,7 @@ def test_mcp_serve_stdio_in_memory_and_subprocess_roundtrip() -> None:
     assert resps[0]["result"]["serverInfo"]["name"] == "agent-motion-video"
     assert len(resps[1]["result"]["tools"]) == 13
     call_data = json.loads(resps[2]["result"]["content"][0]["text"])
-    assert call_data["total_recipes"] == 26
+    assert call_data["total_recipes"] == 32
 
 
 def test_github_pages_showcase_is_zero_cdn_and_in_sync() -> None:

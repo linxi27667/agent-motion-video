@@ -16,6 +16,7 @@ from .agent_spec import build_agent_authoring_spec
 from .audit import (
     audit_html_anti_slop,
     audit_html_layout_headless,
+    audit_manifest_script,
     audit_video_file,
     probe_frames,
     render_styleframes,
@@ -151,6 +152,8 @@ TOOLS: list[dict[str, Any]] = [
                 "check_layout": {"type": "boolean", "default": False},
                 "check_motion": {"type": "boolean", "default": False},
                 "check_cinema": {"type": "boolean", "default": False},
+                "check_script": {"type": "boolean", "default": False},
+                "timeline": {"type": "string"},
                 "min_motion_ratio": {"type": "number", "default": 0.015},
                 "min_camera_span": {"type": "number", "default": 0.0},
                 "strict_html": {"type": "boolean", "default": False},
@@ -421,6 +424,8 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         check_layout = bool(args.get("check_layout", False))
         check_motion = bool(args.get("check_motion", False))
         check_cinema = bool(args.get("check_cinema", False))
+        check_script = bool(args.get("check_script", False))
+        timeline_arg = Path(str(args["timeline"])) if args.get("timeline") else None
         min_motion_ratio = float(args.get("min_motion_ratio", 0.015))
         min_camera_span = float(args.get("min_camera_span", 0.0))
         strict_html = bool(args.get("strict_html", False))
@@ -430,14 +435,22 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         if manifest_arg and manifest_arg.is_file():
             manifest_obj = json.loads(manifest_arg.read_text(encoding="utf-8"))
         if html_arg is None and manifest_arg and (video_arg is None or check_cinema):
-            html_arg = manifest_arg.parent / manifest_obj.get("studio_html", "studio.html")
-        if video_arg is None and html_arg is None:
+            cand_html = manifest_arg.parent / manifest_obj.get("studio_html", "studio.html")
+            if cand_html.is_file() or not check_script:
+                html_arg = cand_html
+        if video_arg is None and html_arg is None and not check_script:
             raise ValueError("amv_audit requires at least one of 'manifest', 'html', or 'video'.")
+        if check_script and manifest_arg is None:
+            raise ValueError("check_script requires 'manifest'.")
         if check_cinema and html_arg is None:
             raise ValueError("check_cinema requires 'manifest' or 'html'.")
 
         is_open = manifest_obj.get("profile") == "open" or manifest_obj.get("sync_mode") == "timeline"
         report: dict[str, Any] = {"passed": True}
+        if check_script and manifest_arg is not None:
+            script_res = audit_manifest_script(manifest_arg, timeline_path=timeline_arg)
+            report["script_audit"] = script_res
+            report["passed"] = report["passed"] and script_res["passed"]
         if html_arg is not None:
             advisory_only = check_cinema and not (check_layout or check_motion or min_camera_span > 0.0)
             html_res = audit_html_anti_slop(html_arg, strict_style=(strict_html or not is_open))

@@ -8,6 +8,7 @@ from .agent_spec import build_agent_authoring_spec
 from .audit import (
     audit_html_anti_slop,
     audit_html_layout_headless,
+    audit_manifest_script,
     audit_video_file,
     generate_contact_sheet,
     render_styleframes,
@@ -188,6 +189,7 @@ __all__ = [
     "apply_grade",
     "audit_html_anti_slop",
     "audit_html_layout_headless",
+    "audit_manifest_script",
     "audit_video_file",
     "auto_grade_for_clip",
     "build_agent_authoring_spec",

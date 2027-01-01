@@ -7,13 +7,18 @@ import math
 import re
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 
 import imageio_ffmpeg
 from playwright.sync_api import sync_playwright
 
 from .authoring import STUDIO_FORMAT, validate_studio
-from .narration import normalize_scene_clauses
+from .narration import (
+    estimate_speaking_duration,
+    normalize_scene_clauses,
+    strip_html_tags,
+)
 from .stage import build_browser_launch_args, load_stage, step_frame
 
 _CANVAS_TEXT_AUDIT_JS = Path(__file__).with_name("assets") / "canvas_text_audit.js"
@@ -1247,4 +1252,528 @@ def probe_frames(
         "grid": grid_meta,
         "js_errors": js_errors,
         "passed": len(js_errors) == 0,
+    }
+
+
+_RATE_PCT_RE = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*%\s*$")
+_MARKDOWN_HL_RE = re.compile(r"\*([^*]+)\*")
+_SCRIPT_TOKEN_RE = re.compile(r"[A-Za-z0-9_./+\-×%Ω°]+|[\u4e00-\u9fff]|[^\s]")
+_UNPUNCT_RUN_SPLIT_RE = re.compile(r"[。！？；：，、,!?;:\n]+")
+
+
+def _parse_tts_rate_multiplier(rate_str: str | None) -> float:
+    if not rate_str:
+        return 1.0
+    m = _RATE_PCT_RE.match(str(rate_str))
+    if not m:
+        return 1.0
+    pct = float(m.group(1))
+    return max(0.4, min(2.5, 1.0 + pct / 100.0))
+
+
+def _plain_subtitle_text(raw_sub: str) -> str:
+    txt = strip_html_tags(raw_sub or "")
+    txt = _MARKDOWN_HL_RE.sub(r"\1", txt)
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+def _effective_script_weight(text: str) -> float:
+    total = 0.0
+    for tok in _SCRIPT_TOKEN_RE.findall(text):
+        if len(tok) == 1 and "\u4e00" <= tok <= "\u9fff":
+            total += 1.0
+        elif len(tok) == 1 and tok in "。！？；：，、,!?;:":
+            continue
+        elif re.match(r"^[A-Za-z0-9_./+\-×%Ω°]+$", tok):
+            total += max(1.2, min(3.8, len(tok) * 0.42))
+        else:
+            total += 0.5
+    return total
+
+
+def _estimate_subtitle_pixel_width(plain_text: str, font_size: float) -> float:
+    px = 0.0
+    for ch in plain_text:
+        if "\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff00" <= ch <= "\uffef":
+            px += font_size * 1.02
+        elif ch.isspace():
+            px += font_size * 0.34
+        elif ch in ".,;:!|'\"`ilI1":
+            px += font_size * 0.38
+        elif ch in "MW@#%&":
+            px += font_size * 0.78
+        else:
+            px += font_size * 0.58
+    return px
+
+
+def _wav_duration_sec(wav_path: Path) -> float | None:
+    if not wav_path.is_file() or wav_path.suffix.lower() != ".wav":
+        return None
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            rate = wf.getframerate()
+            return round(wf.getnframes() / float(rate), 3) if rate > 0 else None
+    except Exception:
+        return None
+
+
+def audit_manifest_script(
+    manifest_path: Path,
+    *,
+    timeline_path: Path | None = None,
+    max_cps: float = 6.5,
+    min_cps: float = 1.4,
+    max_subtitle_lines: int = 2,
+    max_av_drift_sec: float = 0.6,
+    strict_script: bool = False,
+) -> dict:
+    """Zero-browser pre-render QA auditor for subtitle pacing, text overflow budget, and A/V duration drift.
+
+    Validates three production failure modes before committing compute to TTS/Chromium/FFmpeg:
+      1. Subtitle duration vs voiceover speaking-rate matching (too rushed, too stalled, sub-0.45s flash).
+      2. Text overflow safety budget (subtitle wrap lines vs canvas width/font_size, dense unpunctuated runs, title budget).
+      3. Audio/Video total & per-scene duration drift (manifest vs estimated speech vs timeline.json, SFX/video-trim/BGM bounds).
+    """
+    manifest_file = Path(manifest_path).resolve()
+    if not manifest_file.is_file():
+        raise FileNotFoundError(f"Manifest not found: {manifest_file}")
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    validate_studio(manifest)
+
+    project_dir = manifest_file.parent
+    width = int(manifest.get("width", 1920))
+    height = int(manifest.get("height", 1080))
+    fps = max(1, int(manifest.get("fps", 30)))
+    is_open = manifest.get("profile") == "open" or manifest.get("sync_mode") == "timeline"
+
+    # Speaking rate & playback speed resolution
+    tts_cfg = manifest.get("tts") if isinstance(manifest.get("tts"), dict) else {}
+    rate_mult = _parse_tts_rate_multiplier(tts_cfg.get("rate") or manifest.get("rate"))
+    render_cfg = manifest.get("render") if isinstance(manifest.get("render"), dict) else {}
+    playback_speed = float(render_cfg.get("speed") or (1.0 if is_open else 1.05))
+    ref_cps = round(4.2 * rate_mult * playback_speed, 3)
+
+    # Subtitle visual container budget
+    sub_cfg = manifest.get("subtitle")
+    sub_enabled = sub_cfg is not False and not (isinstance(sub_cfg, dict) and sub_cfg.get("enabled") is False)
+    is_portrait = height > width
+    default_sub_max_w = int(width * (0.78 if is_portrait else 0.82))
+    default_sub_fs = 36.0 if width < 1400 else 42.0
+    if isinstance(sub_cfg, dict):
+        sub_max_w = int(sub_cfg.get("max_width") or default_sub_max_w)
+        sub_font_size = float(sub_cfg.get("font_size") or default_sub_fs)
+    else:
+        sub_max_w = default_sub_max_w
+        sub_font_size = default_sub_fs
+
+    # Optional timeline.json exact cue windows
+    tl_by_scene: dict[str, dict] = {}
+    tl_total_sec: float | None = None
+    tl_frame_sec: float | None = None
+    if timeline_path is not None:
+        tl_file = Path(timeline_path).resolve()
+        if not tl_file.is_file():
+            raise FileNotFoundError(f"Timeline file not found: {tl_file}")
+        tl_obj = json.loads(tl_file.read_text(encoding="utf-8"))
+        tl_fps = max(1, int(tl_obj.get("fps", fps)))
+        tl_total_sec = float(tl_obj.get("duration_sec")) if tl_obj.get("duration_sec") is not None else None
+        total_tl_frames = 0
+        for st in tl_obj.get("stages") or []:
+            nf = int(st.get("n_frames", 0))
+            total_tl_frames += nf
+            tl_by_scene[str(st.get("scene_key", ""))] = {
+                "dur_sec": nf / tl_fps,
+                "n_frames": nf,
+                "cues": list(st.get("cues") or []),
+            }
+        if total_tl_frames > 0:
+            tl_frame_sec = round(total_tl_frames / tl_fps, 4)
+
+    issues: list[dict] = []
+    warnings: list[dict] = []
+
+    def _emit(item: dict, *, hard: bool = False) -> None:
+        if hard or strict_script:
+            issues.append(item)
+        else:
+            warnings.append(item)
+
+    # Check title text budget
+    film_title = str(manifest.get("title") or "").strip()
+    if film_title:
+        title_fs = 56.0 if width >= 1400 else 44.0
+        title_px = _estimate_subtitle_pixel_width(film_title, title_fs)
+        if title_px > width * 0.92:
+            _emit(
+                {
+                    "code": "TITLE_OVERFLOW_RISK",
+                    "scene": "__manifest__",
+                    "message": f"Film title '{film_title[:40]}' estimates {title_px:.0f}px (>92% of {width}px width).",
+                    "hint": "Shorten title or wrap onto two lines in opening card.",
+                },
+                hard=False,
+            )
+
+    scenes = list(manifest.get("scenes") or [])
+    if not scenes:
+        issues.append({"code": "EMPTY_SCENES", "scene": "__manifest__", "message": "Manifest declares zero scenes."})
+
+    scene_reports: list[dict] = []
+    total_video_sec = 0.0
+    total_audio_expected_sec = 0.0
+    total_clauses = 0
+    max_cps_seen = 0.0
+    max_lines_seen = 0
+
+    for s_idx, sc in enumerate(scenes):
+        sk = str(sc.get("key") or f"scene_{s_idx}")
+        raw_clauses = list(sc.get("clauses") or [])
+        clause_specs = normalize_scene_clauses(
+            sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses")
+        )
+        explicit_scene_dur = float(sc["duration_sec"]) if sc.get("duration_sec") is not None else None
+        tl_scene = tl_by_scene.get(sk)
+
+        # Estimate spoken/visual duration per clause
+        clause_details: list[dict] = []
+        scene_est_audio_sec = 0.0
+        scene_alloc_sum = 0.0
+        has_spoken = False
+
+        for c_i, cspec in enumerate(clause_specs):
+            total_clauses += 1
+            raw_c = raw_clauses[c_i] if c_i < len(raw_clauses) and isinstance(raw_clauses[c_i], dict) else {}
+            tts_plain = strip_html_tags(cspec.tts_text)
+            sub_plain = _plain_subtitle_text(cspec.sub_html)
+            tts_w = _effective_script_weight(tts_plain)
+            sub_w = _effective_script_weight(sub_plain)
+
+            est_dur = (
+                estimate_speaking_duration(tts_plain, chars_per_sec=ref_cps)
+                if tts_plain
+                else (round(max(0.8, sub_w / max(2.2, ref_cps) + 0.35), 3) if sub_plain else 0.0)
+            )
+            if tts_plain:
+                has_spoken = True
+
+            # Determine allocated window for this clause
+            alloc_dur: float | None = None
+            timing_source = "estimated"
+            if tl_scene and c_i < len(tl_scene["cues"]):
+                cue_tuple = tl_scene["cues"][c_i]
+                if isinstance(cue_tuple, (list, tuple)) and len(cue_tuple) >= 2:
+                    alloc_dur = max(0.0, float(cue_tuple[1]) - float(cue_tuple[0]))
+                    timing_source = "timeline"
+            if alloc_dur is None and raw_c.get("duration_sec") is not None:
+                alloc_dur = float(raw_c["duration_sec"])
+                timing_source = "clause_duration"
+            elif alloc_dur is None and explicit_scene_dur is not None and clause_specs:
+                alloc_dur = explicit_scene_dur / len(clause_specs)
+                timing_source = "scene_duration_split"
+            elif alloc_dur is None:
+                alloc_dur = est_dur
+
+            scene_est_audio_sec += est_dur
+            scene_alloc_sum += alloc_dur
+
+            # 1. Pace / duration matching checks
+            ref_weight = max(tts_w, sub_w)
+            actual_cps = round(ref_weight / max(0.05, alloc_dur), 2) if ref_weight > 0 else 0.0
+            max_cps_seen = max(max_cps_seen, actual_cps)
+
+            if ref_weight > 0 and timing_source != "estimated":
+                if alloc_dur < 0.45:
+                    _emit(
+                        {
+                            "code": "CLAUSE_DURATION_TOO_SHORT",
+                            "scene": sk,
+                            "clause_index": c_i,
+                            "duration_sec": round(alloc_dur, 3),
+                            "message": f"Clause {c_i} duration ({alloc_dur:.2f}s) is too brief to read '{sub_plain[:24]}'.",
+                            "hint": "Increase clause duration to >= 0.8s or merge with adjacent clause.",
+                        },
+                        hard=True,
+                    )
+                elif actual_cps > max_cps * 1.35 or (est_dur > 0 and alloc_dur < est_dur * 0.55):
+                    _emit(
+                        {
+                            "code": "SUBTITLE_PACE_TOO_FAST",
+                            "scene": sk,
+                            "clause_index": c_i,
+                            "actual_cps": actual_cps,
+                            "max_cps": max_cps,
+                            "allocated_sec": round(alloc_dur, 3),
+                            "estimated_speech_sec": round(est_dur, 3),
+                            "message": (
+                                f"Clause {c_i} speaking/reading pace ({actual_cps:.1f} cps, {alloc_dur:.2f}s vs est {est_dur:.2f}s) "
+                                "severely exceeds comfortable broadcast speed."
+                            ),
+                            "hint": "Split clause into shorter breath units or extend allocated duration.",
+                        },
+                        hard=True,
+                    )
+                elif actual_cps > max_cps:
+                    _emit(
+                        {
+                            "code": "SUBTITLE_PACE_TOO_FAST",
+                            "scene": sk,
+                            "clause_index": c_i,
+                            "actual_cps": actual_cps,
+                            "max_cps": max_cps,
+                            "allocated_sec": round(alloc_dur, 3),
+                            "estimated_speech_sec": round(est_dur, 3),
+                            "message": f"Clause {c_i} pace ({actual_cps:.1f} cps) exceeds target max {max_cps:.1f} cps.",
+                            "hint": "Tighten wording or add 0.4-0.8s breathing margin.",
+                        },
+                        hard=False,
+                    )
+                elif actual_cps < min_cps and alloc_dur >= 4.0 and est_dur > 0 and alloc_dur > est_dur * 2.4:
+                    _emit(
+                        {
+                            "code": "SUBTITLE_PACE_TOO_SLOW",
+                            "scene": sk,
+                            "clause_index": c_i,
+                            "actual_cps": actual_cps,
+                            "min_cps": min_cps,
+                            "allocated_sec": round(alloc_dur, 3),
+                            "estimated_speech_sec": round(est_dur, 3),
+                            "message": f"Clause {c_i} holds too long ({alloc_dur:.2f}s vs est {est_dur:.2f}s, {actual_cps:.2f} cps).",
+                            "hint": "Add a visual beat or trim dead air to keep pacing tight.",
+                        },
+                        hard=False,
+                    )
+
+            # 2. Text overflow safety budget
+            est_lines = 0
+            sub_px = 0.0
+            if sub_enabled and sub_plain:
+                sub_px = round(_estimate_subtitle_pixel_width(sub_plain, sub_font_size), 1)
+                usable_line_px = max(120.0, sub_max_w * 0.94)
+                est_lines = max(1, math.ceil(sub_px / usable_line_px))
+                max_lines_seen = max(max_lines_seen, est_lines)
+                if est_lines > max_subtitle_lines:
+                    _emit(
+                        {
+                            "code": "SUBTITLE_LINE_OVERFLOW",
+                            "scene": sk,
+                            "clause_index": c_i,
+                            "estimated_lines": est_lines,
+                            "max_lines": max_subtitle_lines,
+                            "estimated_px": sub_px,
+                            "max_width_px": sub_max_w,
+                            "message": (
+                                f"Subtitle overflows {max_subtitle_lines}-line budget (est {est_lines} lines, "
+                                f"{sub_px:.0f}px inside {sub_max_w}px container)."
+                            ),
+                            "hint": "Split into two shorter clauses or reduce subtitle.font_size.",
+                        },
+                        hard=(est_lines > max_subtitle_lines),
+                    )
+                # Dense unpunctuated clause readability check
+                longest_run = max(
+                    (_effective_script_weight(seg) for seg in _UNPUNCT_RUN_SPLIT_RE.split(sub_plain) if seg.strip()),
+                    default=0.0,
+                )
+                if longest_run > 24.0:
+                    _emit(
+                        {
+                            "code": "SUBTITLE_UNPUNCTUATED_RUN",
+                            "scene": sk,
+                            "clause_index": c_i,
+                            "run_weight": round(longest_run, 1),
+                            "message": f"Dense unpunctuated subtitle run ({longest_run:.0f} eff-chars > 24).",
+                            "hint": "Insert punctuation or split into breath-sized clauses.",
+                        },
+                        hard=False,
+                    )
+
+            clause_details.append(
+                {
+                    "clause_index": c_i,
+                    "timing_source": timing_source,
+                    "allocated_sec": round(alloc_dur, 3),
+                    "estimated_speech_sec": round(est_dur, 3),
+                    "actual_cps": actual_cps,
+                    "subtitle_px": sub_px,
+                    "estimated_lines": est_lines,
+                }
+            )
+
+        # Scene video vs audio duration resolution
+        if tl_scene is not None:
+            scene_video_sec = tl_scene["dur_sec"]
+        elif explicit_scene_dur is not None:
+            scene_video_sec = explicit_scene_dur
+        elif clause_specs:
+            scene_video_sec = scene_alloc_sum
+        else:
+            scene_video_sec = 4.0
+
+        scene_audio_sec = scene_est_audio_sec if has_spoken else scene_video_sec
+        scene_drift = round(scene_video_sec - scene_audio_sec, 3)
+
+        if explicit_scene_dur is not None and has_spoken:
+            abs_drift = abs(scene_drift)
+            if abs_drift > max(1.2, max_av_drift_sec * 1.5):
+                _emit(
+                    {
+                        "code": "SCENE_AV_DURATION_DRIFT",
+                        "scene": sk,
+                        "video_sec": round(scene_video_sec, 3),
+                        "estimated_audio_sec": round(scene_audio_sec, 3),
+                        "drift_sec": scene_drift,
+                        "message": (
+                            f"Scene '{sk}' declared {scene_video_sec:.2f}s diverges from estimated speech "
+                            f"{scene_audio_sec:.2f}s by {scene_drift:+.2f}s."
+                        ),
+                        "hint": "Let timeline auto-fit clauses or adjust scene duration_sec to match voiceover.",
+                    },
+                    hard=(abs_drift > max(3.0, max_av_drift_sec * 4.0)),
+                )
+
+        # Optional embedded video clip trim sanity check
+        vid_cfg = sc.get("video")
+        if isinstance(vid_cfg, dict):
+            trim = vid_cfg.get("trim")
+            if isinstance(trim, (list, tuple)) and len(trim) == 2:
+                t0, t1 = float(trim[0]), float(trim[1])
+                if t1 <= t0:
+                    _emit(
+                        {
+                            "code": "VIDEO_TRIM_INVALID",
+                            "scene": sk,
+                            "trim": [t0, t1],
+                            "message": f"Scene '{sk}' video.trim end ({t1}s) <= start ({t0}s).",
+                        },
+                        hard=True,
+                    )
+                else:
+                    v_speed = max(0.1, float(vid_cfg.get("speed") or 1.0))
+                    clip_dur = (t1 - t0) / v_speed
+                    if not bool(vid_cfg.get("loop", False)) and clip_dur + 0.15 < scene_video_sec:
+                        _emit(
+                            {
+                                "code": "VIDEO_CLIP_SHORTER_THAN_SCENE",
+                                "scene": sk,
+                                "clip_sec": round(clip_dur, 3),
+                                "scene_sec": round(scene_video_sec, 3),
+                                "message": (
+                                    f"Scene '{sk}' non-looping video trim ({clip_dur:.2f}s) is shorter than scene ({scene_video_sec:.2f}s)."
+                                ),
+                                "hint": "Enable video.loop=true, extend trim window, or shorten scene duration.",
+                            },
+                            hard=False,
+                        )
+
+        total_video_sec += scene_video_sec
+        total_audio_expected_sec += scene_audio_sec
+        scene_reports.append(
+            {
+                "scene": sk,
+                "video_sec": round(scene_video_sec, 3),
+                "audio_expected_sec": round(scene_audio_sec, 3),
+                "drift_sec": scene_drift,
+                "clause_count": len(clause_specs),
+                "clauses": clause_details,
+            }
+        )
+
+    # 3. Total A/V duration drift, timeline alignment, SFX & BGM duration checks
+    av_drift_sec = round(abs(total_video_sec - total_audio_expected_sec), 3)
+    av_drift_pct = round((av_drift_sec / max(0.1, total_video_sec)) * 100.0, 2)
+    if av_drift_sec > max_av_drift_sec:
+        _emit(
+            {
+                "code": "AV_TOTAL_DURATION_DRIFT",
+                "video_total_sec": round(total_video_sec, 3),
+                "audio_expected_sec": round(total_audio_expected_sec, 3),
+                "drift_sec": av_drift_sec,
+                "max_av_drift_sec": max_av_drift_sec,
+                "message": (
+                    f"Total video duration ({total_video_sec:.2f}s) drifts from expected audio "
+                    f"({total_audio_expected_sec:.2f}s) by {av_drift_sec:.2f}s (> {max_av_drift_sec:.2f}s)."
+                ),
+                "hint": "Run `amv timeline` to synchronize frame windows to voiceover or rebalance scene durations.",
+            },
+            hard=(av_drift_sec > max(2.0, max_av_drift_sec * 3.0)),
+        )
+
+    if tl_total_sec is not None and tl_frame_sec is not None:
+        tl_quant_drift = round(abs(tl_total_sec - tl_frame_sec), 4)
+        if tl_quant_drift > max_av_drift_sec:
+            _emit(
+                {
+                    "code": "TIMELINE_FRAME_DRIFT",
+                    "timeline_duration_sec": tl_total_sec,
+                    "frame_quantized_sec": tl_frame_sec,
+                    "drift_sec": tl_quant_drift,
+                    "message": (
+                        f"timeline.json duration_sec ({tl_total_sec:.3f}s) drifts from quantized frames "
+                        f"({tl_frame_sec:.3f}s) by {tl_quant_drift:.3f}s."
+                    ),
+                },
+                hard=True,
+            )
+
+    # SFX timestamp bounds check
+    for idx_s, sfx in enumerate(manifest.get("sfx") or []):
+        if isinstance(sfx, dict) and sfx.get("at_sec") is not None:
+            at_s = float(sfx["at_sec"])
+            if at_s < 0 or at_s > total_video_sec + 0.05:
+                _emit(
+                    {
+                        "code": "SFX_OUT_OF_TIMELINE",
+                        "sfx_index": idx_s,
+                        "at_sec": at_s,
+                        "total_video_sec": round(total_video_sec, 3),
+                        "message": f"SFX #{idx_s} at_sec={at_s:.2f}s falls outside total timeline (0..{total_video_sec:.2f}s).",
+                    },
+                    hard=True,
+                )
+
+    # Optional local WAV BGM duration check
+    bgm_cfg = manifest.get("bgm")
+    if isinstance(bgm_cfg, dict) and bgm_cfg.get("enabled", True) and bgm_cfg.get("file"):
+        bgm_path = (project_dir / str(bgm_cfg["file"])).resolve()
+        bgm_dur = _wav_duration_sec(bgm_path)
+        bgm_start = float(bgm_cfg.get("start_sec") or 0.0)
+        if bgm_dur is not None and (bgm_dur - bgm_start) + 0.25 < total_video_sec:
+            _emit(
+                {
+                    "code": "BGM_SHORTER_THAN_TIMELINE",
+                    "bgm_usable_sec": round(max(0.0, bgm_dur - bgm_start), 3),
+                    "total_video_sec": round(total_video_sec, 3),
+                    "message": (
+                        f"Local BGM '{bgm_cfg['file']}' usable length ({max(0.0, bgm_dur - bgm_start):.2f}s) "
+                        f"is shorter than film ({total_video_sec:.2f}s)."
+                    ),
+                    "hint": "Lower bgm.start_sec or provide a longer/loopable BGM bed.",
+                },
+                hard=False,
+            )
+
+    return {
+        "manifest": str(manifest_file),
+        "passed": len(issues) == 0,
+        "issue_count": len(issues),
+        "warning_count": len(warnings),
+        "issues": issues,
+        "warnings": warnings,
+        "summary": {
+            "scene_count": len(scenes),
+            "clause_count": total_clauses,
+            "video_total_sec": round(total_video_sec, 3),
+            "audio_expected_sec": round(total_audio_expected_sec, 3),
+            "av_drift_sec": av_drift_sec,
+            "av_drift_pct": av_drift_pct,
+            "max_cps_observed": round(max_cps_seen, 2),
+            "max_subtitle_lines_observed": max_lines_seen,
+            "subtitle_max_width_px": sub_max_w,
+            "subtitle_font_size_px": sub_font_size,
+            "tts_rate_multiplier": round(rate_mult, 3),
+            "playback_speed": round(playback_speed, 3),
+            "reference_cps": ref_cps,
+        },
+        "scenes": scene_reports,
     }

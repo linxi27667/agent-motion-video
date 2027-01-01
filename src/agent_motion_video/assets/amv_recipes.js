@@ -2084,10 +2084,657 @@
         ctx.restore();
       });
     },
+
+    // 27. hardware: 4-Layer PCB copper peel-away comparison (L1/L2 GND/L3 PWR/L4 BOT).
+    pcb_layer_peel_compare(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#080C10";
+      ctx.fillRect(0, 0, w, h);
+
+      const layers = (Array.isArray(raw.layers) && raw.layers.length) ? raw.layers : [
+        { name: "L1 · TOP SIGNAL", role: "50R CPWG + ENIG PADS", color: "#19523C", trace: "#D8AE52" },
+        { name: "L2 · SOLID GND", role: "100% FARADAY PLANE", color: "#113A4B", trace: "#58D8FF" },
+        { name: "L3 · POWER ISLANDS", role: "24V / 5V / 3.3V SPLIT", color: "#4A2F13", trace: "#F4C26B" },
+        { name: "L4 · BOT RETURN", role: "LOW-SPEED + STITCH VIAS", color: "#1F2D3A", trace: "#3FD394" },
+      ];
+
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(38 * unit)}px ${FONT_UI}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(o.title || "4-LAYER PCB COPPER PEEL", w * 0.07, h * 0.11);
+      ctx.fillStyle = o.muted;
+      ctx.font = `600 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "right";
+      ctx.fillText(raw.boardSpec || "4L FR4-7628 · 50 OHM CPWG · ENIG", w * 0.93, h * 0.11);
+
+      const bx = w * 0.07;
+      const by = h * 0.21;
+      const bw = w * 0.56;
+      const bh = h * 0.64;
+
+      // Animated peel curtain sweeping across PCB board stage
+      const peelP = easeInOutCubic(sub(t, 0.06, 0.92));
+      const activeIdx = Math.min(layers.length - 1, Math.floor(peelP * layers.length));
+      const localP = (peelP * layers.length) - activeIdx;
+      const nextIdx = Math.min(layers.length - 1, activeIdx + 1);
+      const splitX = bx + bw * (1.0 - localP);
+
+      const drawBoardLayer = (ly, clipX, clipW) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipX, by, clipW, bh);
+        ctx.clip();
+        roundBox(ctx, bx, by, bw, bh, 18 * unit, ly.color, ly.trace, 2.5 * unit);
+
+        // Copper traces & pour pattern unique to layer
+        ctx.strokeStyle = ly.trace;
+        ctx.lineWidth = 3 * unit;
+        ctx.globalAlpha = 0.72;
+        for (let r = 0; r < 6; r++) {
+          const y0 = by + (r + 1) * (bh / 7);
+          ctx.beginPath();
+          ctx.moveTo(bx + 36 * unit, y0);
+          ctx.lineTo(bx + bw * 0.42, y0);
+          ctx.lineTo(bx + bw * 0.48, y0 + (r % 2 === 0 ? 22 : -22) * unit);
+          ctx.lineTo(bx + bw - 36 * unit, y0 + (r % 2 === 0 ? 22 : -22) * unit);
+          ctx.stroke();
+        }
+        // Central QFN pad footprint & stitching vias
+        const qx = bx + bw * 0.5 - 78 * unit;
+        const qy = by + bh * 0.5 - 78 * unit;
+        roundBox(ctx, qx, qy, 156 * unit, 156 * unit, 8 * unit, "rgba(10,14,18,0.82)", ly.trace, 2.2 * unit);
+        for (let v = 0; v < 8; v++) {
+          const vx = bx + 54 * unit + v * ((bw - 108 * unit) / 7);
+          for (const vy of [by + 32 * unit, by + bh - 32 * unit]) {
+            ctx.beginPath();
+            ctx.arc(vx, vy, 7 * unit, 0, Math.PI * 2);
+            ctx.fillStyle = "#090D12";
+            ctx.fill();
+            ctx.strokeStyle = "#D8AE52";
+            ctx.lineWidth = 2.5 * unit;
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      };
+
+      drawBoardLayer(layers[nextIdx], bx, bw);
+      drawBoardLayer(layers[activeIdx], bx, Math.max(0, splitX - bx));
+
+      // Luminous peel seam bar
+      ctx.save();
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 3 * unit;
+      ctx.beginPath();
+      ctx.moveTo(splitX, by - 10 * unit);
+      ctx.lineTo(splitX, by + bh + 10 * unit);
+      ctx.stroke();
+      ctx.restore();
+
+      // Right-hand stackup inspector cards
+      const sx = w * 0.67;
+      const sw = w * 0.26;
+      const cardH = (bh - 36 * unit) / layers.length;
+      layers.forEach((ly, i) => {
+        const cy = by + i * (cardH + 12 * unit);
+        const isCur = i === activeIdx || (i === nextIdx && localP > 0.5);
+        roundBox(
+          ctx, sx, cy, sw, cardH, 12 * unit,
+          isCur ? "rgba(255,255,255,0.09)" : "rgba(255,255,255,0.03)",
+          isCur ? ly.trace : "rgba(255,255,255,0.14)",
+          (isCur ? 2.4 : 1.2) * unit
+        );
+        ctx.fillStyle = ly.trace;
+        ctx.fillRect(sx + 16 * unit, cy + 20 * unit, 10 * unit, cardH - 40 * unit);
+        ctx.fillStyle = o.ink;
+        ctx.font = `800 ${Math.round(23 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillText(ly.name, sx + 40 * unit, cy + cardH * 0.36, sw - 54 * unit);
+        ctx.fillStyle = o.muted;
+        ctx.font = `500 ${Math.round(18 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(ly.role || "", sx + 40 * unit, cy + cardH * 0.68, sw - 54 * unit);
+      });
+    },
+
+    // 28. hardware: 32-bit MCU register bitfield highlighter with hex flip & decoded field cards.
+    mcu_register_bitfield(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#090E14";
+      ctx.fillRect(0, 0, w, h);
+
+      const regName = raw.registerName || "RCC_PLLCFGR";
+      const addr = raw.address || "0x4002_3804";
+      const resetHex = raw.resetValue || "0x2400_3010";
+      const targetHex = raw.targetValue || "0x0740_5408";
+      const fields = (Array.isArray(raw.fields) && raw.fields.length) ? raw.fields : [
+        { name: "PLLQ", hi: 27, lo: 24, desc: "USB/SDIO 48MHz Div", value: "0x7" },
+        { name: "PLLSRC", hi: 22, lo: 22, desc: "HSE Crystal Source", value: "1" },
+        { name: "PLLP", hi: 17, lo: 16, desc: "SYSCLK Main Div (/2)", value: "00" },
+        { name: "PLLN", hi: 14, lo: 6, desc: "VCO Multiplier x336", value: "336" },
+        { name: "PLLM", hi: 5, lo: 0, desc: "HSE Input Pre-Div /8", value: "8" },
+      ];
+
+      const activeFieldIdx = Math.min(fields.length - 1, Math.floor(sub(t, 0.08, 0.92) * fields.length));
+      const transitioned = t > 0.38;
+
+      // Header bar
+      ctx.fillStyle = o.accent;
+      ctx.font = `700 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`REGISTER BITFIELD INSPECTOR  ·  ${addr}`, w * 0.07, h * 0.10);
+      ctx.fillStyle = o.ink;
+      ctx.font = `900 ${Math.round(44 * unit)}px ${FONT_MONO}`;
+      ctx.fillText(o.title || regName, w * 0.07, h * 0.17);
+
+      // Live hex transition readout pill
+      const hexTxt = transitioned ? targetHex : resetHex;
+      roundBox(ctx, w * 0.65, h * 0.11, w * 0.28, 72 * unit, 12 * unit, "#121B26", transitioned ? "#3FD394" : o.accent, 2 * unit);
+      ctx.fillStyle = o.muted;
+      ctx.font = `700 ${Math.round(16 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText(transitioned ? "ACTIVE CONFIG VALUE" : "RESET DEFAULT", w * 0.79, h * 0.11 + 20 * unit);
+      ctx.fillStyle = transitioned ? "#3FD394" : o.ink;
+      ctx.font = `800 ${Math.round(30 * unit)}px ${FONT_MONO}`;
+      ctx.fillText(hexTxt, w * 0.79, h * 0.11 + 50 * unit);
+
+      // 32-bit register strip (split cleanly into 2 rows of 16 bits: [31:16] and [15:0])
+      const parseVal = (s) => parseInt(String(s).replace(/[^0-9a-fA-F]/g, ""), 16) >>> 0;
+      const numVal = parseVal(hexTxt);
+      const gx = w * 0.07;
+      const gw = w * 0.86;
+      const cellW = gw / 16;
+      const cellH = 62 * unit;
+
+      for (let row = 0; row < 2; row++) {
+        const ry = h * (row === 0 ? 0.28 : 0.41);
+        for (let col = 0; col < 16; col++) {
+          const bit = (row === 0 ? 31 : 15) - col;
+          const bitVal = (numVal >>> bit) & 1;
+          const fIdx = fields.findIndex(f => bit <= f.hi && bit >= f.lo);
+          const isFocus = fIdx === activeFieldIdx;
+          const cx = gx + col * cellW;
+          const fill = isFocus ? "rgba(88,216,255,0.22)" : (fIdx >= 0 ? "rgba(255,255,255,0.06)" : "#0E141B");
+          const stroke = isFocus ? o.accent : (fIdx >= 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)");
+          roundBox(ctx, cx + 2 * unit, ry, cellW - 4 * unit, cellH, 6 * unit, fill, stroke, (isFocus ? 2.4 : 1.1) * unit);
+
+          ctx.fillStyle = o.muted;
+          ctx.font = `600 ${Math.round(14 * unit)}px ${FONT_MONO}`;
+          ctx.textAlign = "center";
+          ctx.fillText(String(bit), cx + cellW / 2, ry + 15 * unit);
+
+          ctx.fillStyle = isFocus ? o.accent : (bitVal ? "#3FD394" : "#8FA3B8");
+          ctx.font = `800 ${Math.round(24 * unit)}px ${FONT_MONO}`;
+          ctx.fillText(String(bitVal), cx + cellW / 2, ry + 42 * unit);
+        }
+      }
+
+      // Decoded bitfield callout cards along bottom
+      const cardGap = 18 * unit;
+      const cardW = (gw - (fields.length - 1) * cardGap) / Math.max(1, fields.length);
+      const cardY = h * 0.58;
+      const cardH = h * 0.28;
+      fields.forEach((f, idx) => {
+        const fx = gx + idx * (cardW + cardGap);
+        const isFocus = idx === activeFieldIdx;
+        const k = easeOutCubic(sub(t, 0.05 + idx * 0.06, 0.20 + idx * 0.06));
+        ctx.save();
+        ctx.globalAlpha = k;
+        roundBox(
+          ctx, fx, cardY - (isFocus ? 10 * unit : 0), cardW, cardH, 12 * unit,
+          isFocus ? "#132231" : "#0F161F",
+          isFocus ? o.accent : "rgba(255,255,255,0.14)",
+          (isFocus ? 2.6 : 1.2) * unit
+        );
+        const baseY = cardY - (isFocus ? 10 * unit : 0);
+        ctx.fillStyle = isFocus ? o.accent : o.accent2;
+        ctx.font = `800 ${Math.round(24 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillText(f.name, fx + 18 * unit, baseY + 34 * unit, cardW - 36 * unit);
+        ctx.fillStyle = o.muted;
+        ctx.font = `600 ${Math.round(17 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(`BITS [${f.hi}:${f.lo}]`, fx + 18 * unit, baseY + 66 * unit);
+        ctx.fillStyle = o.ink;
+        ctx.font = `700 ${Math.round(28 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(`= ${f.value ?? "0"}`, fx + 18 * unit, baseY + 114 * unit, cardW - 36 * unit);
+        ctx.fillStyle = o.muted;
+        ctx.font = `500 ${Math.round(17 * unit)}px ${FONT_UI}`;
+        ctx.fillText(f.desc || "", fx + 18 * unit, baseY + cardH - 34 * unit, cardW - 36 * unit);
+        ctx.restore();
+      });
+    },
+
+    // 29. hardware: Multi-channel logic analyzer & oscilloscope waveform trace with protocol pills.
+    logic_analyzer_trace(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#080C10";
+      ctx.fillRect(0, 0, w, h);
+
+      const channels = (Array.isArray(raw.channels) && raw.channels.length) ? raw.channels : [
+        { name: "CS#", kind: "cs", color: "#F4C26B" },
+        { name: "SCLK", kind: "clock", color: "#58D8FF" },
+        { name: "MOSI", kind: "data", color: "#3FD394" },
+        { name: "MISO", kind: "data2", color: "#FF9F43" },
+        { name: "VBUS 3.3V", kind: "analog", color: "#38BDF8" },
+      ];
+      const packets = (Array.isArray(raw.packets) && raw.packets.length) ? raw.packets : [
+        { label: "CMD 0x03", start: 0.14, end: 0.34 },
+        { label: "ADDR 0x10", start: 0.36, end: 0.56 },
+        { label: "DATA 0x00F0", start: 0.58, end: 0.84 },
+      ];
+
+      // Header
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(34 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(o.title || "LOGIC ANALYZER TRACE", w * 0.06, h * 0.09);
+      ctx.fillStyle = o.accent;
+      ctx.font = `600 ${Math.round(20 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "right";
+      ctx.fillText(raw.sampleRate || "100 MS/s · TRIG RISING CS#", w * 0.94, h * 0.09);
+
+      const gx = w * 0.17;
+      const gy = h * 0.18;
+      const gw = w * 0.77;
+      const gh = h * 0.68;
+      const laneH = gh / channels.length;
+
+      roundBox(ctx, gx, gy, gw, gh, 10 * unit, "#0C1219", "rgba(255,255,255,0.14)", 1.5 * unit);
+
+      // Vertical graticule
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.lineWidth = 1;
+      for (let k = 1; k < 10; k++) {
+        const vx = gx + (gw * k) / 10;
+        ctx.beginPath();
+        ctx.moveTo(vx, gy);
+        ctx.lineTo(vx, gy + gh);
+        ctx.stroke();
+      }
+
+      const phase = t * 2.2;
+      const sweepX = gx + gw * easeOutCubic(sub(t, 0.04, 0.88));
+
+      channels.forEach((ch, idx) => {
+        const ly = gy + idx * laneH;
+        const midY = ly + laneH * 0.55;
+        const amp = laneH * 0.28;
+        ctx.fillStyle = ch.color || o.accent;
+        ctx.font = `700 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "right";
+        ctx.fillText(ch.name, gx - 18 * unit, midY);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(gx, ly, Math.max(4, sweepX - gx), laneH);
+        ctx.clip();
+        ctx.strokeStyle = ch.color || o.accent;
+        ctx.lineWidth = 3 * unit;
+        ctx.beginPath();
+
+        const steps = 160;
+        for (let s = 0; s <= steps; s++) {
+          const u = s / steps;
+          const px = gx + u * gw;
+          let py = midY;
+          if (ch.kind === "cs") {
+            py = (u > 0.12 && u < 0.86) ? (midY + amp) : (midY - amp);
+          } else if (ch.kind === "clock") {
+            const active = u > 0.14 && u < 0.84;
+            const hi = active && (Math.floor((u * 32) + phase) % 2 === 0);
+            py = hi ? (midY - amp) : (midY + amp);
+          } else if (ch.kind === "analog") {
+            const ripple = Math.sin(u * 26 + phase * 4) * amp * 0.28 + Math.exp(-Math.pow((u - 0.58) * 18, 2)) * amp * 0.85;
+            py = midY - ripple;
+          } else {
+            const seed = ch.kind === "data2" ? 7 : 3;
+            const bit = ((Math.floor(u * 20 + phase * 0.5) * seed + idx) % 3) === 0;
+            py = (u > 0.14 && u < 0.84 && bit) ? (midY - amp) : (midY + amp);
+          }
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // Decoded packet pills along bottom strip
+      packets.forEach((pk, i) => {
+        const px0 = gx + pk.start * gw;
+        const px1 = gx + pk.end * gw;
+        if (sweepX < px0) return;
+        const alpha = easeOutCubic(sub(t, 0.20 + i * 0.14, 0.36 + i * 0.14));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        roundBox(ctx, px0, gy + gh + 16 * unit, px1 - px0, 42 * unit, 8 * unit, "rgba(63,211,148,0.14)", "#3FD394", 1.8 * unit);
+        ctx.fillStyle = "#3FD394";
+        ctx.font = `700 ${Math.round(19 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillText(pk.label, (px0 + px1) / 2, gy + gh + 37 * unit, px1 - px0 - 12 * unit);
+        ctx.restore();
+      });
+
+      // Trigger cursor & delta-T caliper
+      const c1 = gx + gw * 0.36;
+      const c2 = gx + gw * (0.36 + 0.22 * easeOutCubic(sub(t, 0.30, 0.72)));
+      ctx.save();
+      ctx.strokeStyle = "#F4C26B";
+      ctx.lineWidth = 2 * unit;
+      ctx.setLineDash([8 * unit, 6 * unit]);
+      ctx.beginPath();
+      ctx.moveTo(c1, gy);
+      ctx.lineTo(c1, gy + gh);
+      ctx.moveTo(c2, gy);
+      ctx.lineTo(c2, gy + gh);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#F4C26B";
+      ctx.font = `700 ${Math.round(19 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText(raw.deltaLabel || "dt = 12.5 us", (c1 + c2) / 2, gy - 18 * unit);
+      ctx.restore();
+    },
+
+    // 30. data: Engineering BOM cost / performance waterfall comparison chart.
+    waterfall_cost_perf(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0A0F15";
+      ctx.fillRect(0, 0, w, h);
+
+      const unitSym = raw.unit ?? "$";
+      const items = (Array.isArray(raw.items) && raw.items.length) ? raw.items : [
+        { label: "Baseline BOM", delta: 48.0, kind: "start" },
+        { label: "MCU Consolid.", delta: -9.5, kind: "delta" },
+        { label: "4L Integrated", delta: -6.2, kind: "delta" },
+        { label: "TVS Upgrade", delta: 2.4, kind: "delta" },
+        { label: "Power BOM", delta: -4.9, kind: "delta" },
+        { label: "Final v2.2", delta: 29.8, kind: "total" },
+      ];
+
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(40 * unit)}px ${FONT_UI}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(o.title || "COST / PERFORMANCE WATERFALL", w * 0.07, h * 0.11);
+
+      const badgeTxt = raw.deltaBadge || "-38% NET DELTA";
+      roundBox(ctx, w * 0.72, h * 0.075, w * 0.21, 52 * unit, 26 * unit, "rgba(63,211,148,0.16)", "#3FD394", 2 * unit);
+      ctx.fillStyle = "#3FD394";
+      ctx.font = `800 ${Math.round(22 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText(badgeTxt, w * 0.825, h * 0.075 + 26 * unit);
+
+      const gx = w * 0.09;
+      const gy = h * 0.23;
+      const gw = w * 0.82;
+      const gh = h * 0.58;
+
+      // Compute running waterfall bounds
+      let running = 0;
+      const bars = items.map((it) => {
+        if (it.kind === "start") {
+          running = Number(it.delta);
+          return { ...it, y0: 0, y1: running };
+        }
+        if (it.kind === "total") {
+          return { ...it, y0: 0, y1: running };
+        }
+        const prev = running;
+        running += Number(it.delta);
+        return { ...it, y0: prev, y1: running };
+      });
+      const maxVal = Math.max(1, ...bars.map(b => Math.max(b.y0, b.y1))) * 1.15;
+      const toY = (v) => gy + gh - (v / maxVal) * gh;
+
+      // Horizontal reference grid
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1.5 * unit;
+      for (let k = 0; k <= 4; k++) {
+        const py = gy + (gh * k) / 4;
+        ctx.beginPath();
+        ctx.moveTo(gx, py);
+        ctx.lineTo(gx + gw, py);
+        ctx.stroke();
+      }
+
+      const slotW = gw / bars.length;
+      const barW = slotW * 0.56;
+      bars.forEach((b, i) => {
+        const k = easeOutCubic(sub(t, 0.06 + i * 0.11, 0.28 + i * 0.11));
+        if (k <= 0.01) return;
+        const bx = gx + i * slotW + (slotW - barW) / 2;
+        const topVal = Math.max(b.y0, b.y1);
+        const botVal = Math.min(b.y0, b.y1);
+        const animTop = lerp(botVal, topVal, k);
+        const pyTop = toY(animTop);
+        const pyBot = toY(botVal);
+        const col = b.kind === "start" ? "#58D8FF" : (b.kind === "total" ? "#F4C26B" : (b.delta < 0 ? "#3FD394" : "#EF6B6B"));
+
+        roundBox(ctx, bx, pyTop, barW, Math.max(4 * unit, pyBot - pyTop), 8 * unit, col, null);
+
+        // Connector rail to next bar
+        if (i < bars.length - 1 && k > 0.75) {
+          const cy = toY(b.y1);
+          ctx.save();
+          ctx.strokeStyle = "rgba(255,255,255,0.28)";
+          ctx.setLineDash([5 * unit, 5 * unit]);
+          ctx.lineWidth = 1.8 * unit;
+          ctx.beginPath();
+          ctx.moveTo(bx + barW, cy);
+          ctx.lineTo(bx + slotW, cy);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Value label
+        const sign = b.kind === "delta" && b.delta > 0 ? "+" : "";
+        const valDisp = b.kind === "total" ? b.y1 : b.delta;
+        ctx.fillStyle = col;
+        ctx.font = `800 ${Math.round(23 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillText(`${sign}${Number(valDisp).toFixed(1)}${unitSym}`, bx + barW / 2, pyTop - 20 * unit);
+
+        ctx.fillStyle = o.ink;
+        ctx.font = `600 ${Math.round(20 * unit)}px ${FONT_UI}`;
+        ctx.fillText(b.label, bx + barW / 2, gy + gh + 34 * unit, slotW - 10 * unit);
+      });
+    },
+
+    // 31. explainer: Multi-bus hardware/software architecture with glowing dataflow pulses.
+    architecture_dataflow_pulse(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#080D13";
+      ctx.fillRect(0, 0, w, h);
+
+      const nodes = (Array.isArray(raw.nodes) && raw.nodes.length) ? raw.nodes : [
+        { label: "SENSOR AFE", sub: "24-bit ADC", throughput: "1.2 MB/s" },
+        { label: "DMA RING", sub: "Zero-Copy", throughput: "48 MB/s" },
+        { label: "MCU CORE", sub: "DSP + FFT", throughput: "168 MHz" },
+        { label: "CAN-FD / MQTT", sub: "Telemetry", throughput: "5 Mbps" },
+      ];
+      const buses = (Array.isArray(raw.buses) && raw.buses.length) ? raw.buses : ["SPI 20MHz", "AHB DMA", "RTOS Queue"];
+
+      ctx.fillStyle = o.accent;
+      ctx.font = `700 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(raw.eyebrow || "REAL-TIME DATAFLOW TELEMETRY", w * 0.07, h * 0.11);
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(42 * unit)}px ${FONT_UI}`;
+      ctx.fillText(o.title || "ARCHITECTURE DATAFLOW PULSE", w * 0.07, h * 0.18);
+
+      const n = nodes.length;
+      const marginX = w * 0.07;
+      const usableW = w - marginX * 2;
+      const gap = 88 * unit;
+      const nodeW = (usableW - (n - 1) * gap) / n;
+      const nodeH = 220 * unit;
+      const cy = h * 0.54;
+      const activeStage = Math.min(n - 1, Math.floor(t * n * 1.15));
+
+      // Draw multi-lane buses & animated glowing pulses first
+      for (let i = 0; i < n - 1; i++) {
+        const x0 = marginX + i * (nodeW + gap) + nodeW;
+        const x1 = x0 + gap;
+        for (const dy of [-22 * unit, 0, 22 * unit]) {
+          ctx.strokeStyle = "rgba(88,216,255,0.28)";
+          ctx.lineWidth = 3 * unit;
+          ctx.beginPath();
+          ctx.moveTo(x0, cy + dy);
+          ctx.lineTo(x1, cy + dy);
+          ctx.stroke();
+
+          // Travelling pulse packet
+          const pFrac = (t * 2.4 + i * 0.25 + (dy === 0 ? 0.3 : 0)) % 1.0;
+          const px = lerp(x0 + 6 * unit, x1 - 6 * unit, pFrac);
+          ctx.fillStyle = dy === 0 ? "#F4C26B" : o.accent;
+          ctx.beginPath();
+          ctx.arc(px, cy + dy, 6.5 * unit, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (buses[i]) {
+          ctx.fillStyle = o.muted;
+          ctx.font = `700 ${Math.round(17 * unit)}px ${FONT_MONO}`;
+          ctx.textAlign = "center";
+          ctx.fillText(buses[i], (x0 + x1) / 2, cy - 48 * unit);
+        }
+      }
+
+      // Nodes
+      nodes.forEach((nd, i) => {
+        const nx = marginX + i * (nodeW + gap);
+        const ny = cy - nodeH / 2;
+        const isAct = i === activeStage;
+        const ent = easeOutCubic(sub(t, 0.04 + i * 0.08, 0.20 + i * 0.08));
+        ctx.save();
+        ctx.globalAlpha = ent;
+        roundBox(
+          ctx, nx, ny, nodeW, nodeH, 16 * unit,
+          isAct ? "#132433" : "#0F1721",
+          isAct ? o.accent : "rgba(255,255,255,0.18)",
+          (isAct ? 2.8 : 1.4) * unit
+        );
+        ctx.fillStyle = isAct ? o.accent : o.muted;
+        ctx.font = `700 ${Math.round(16 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillText(`STAGE 0${i + 1}`, nx + nodeW / 2, ny + 34 * unit);
+
+        ctx.fillStyle = o.ink;
+        ctx.font = `800 ${Math.round(25 * unit)}px ${FONT_UI}`;
+        ctx.fillText(nd.label, nx + nodeW / 2, ny + 92 * unit, nodeW - 24 * unit);
+
+        ctx.fillStyle = o.muted;
+        ctx.font = `500 ${Math.round(19 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(nd.sub || "", nx + nodeW / 2, ny + 132 * unit, nodeW - 24 * unit);
+
+        roundBox(ctx, nx + 24 * unit, ny + nodeH - 54 * unit, nodeW - 48 * unit, 34 * unit, 6 * unit, "rgba(63,211,148,0.12)", "#3FD394", 1.2 * unit);
+        ctx.fillStyle = "#3FD394";
+        ctx.font = `700 ${Math.round(18 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(nd.throughput || "ACTIVE", nx + nodeW / 2, ny + nodeH - 37 * unit);
+        ctx.restore();
+      });
+    },
+
+    // 32. explainer: Dual-pane terminal command typewriter & live timestamped RTT log stream.
+    terminal_stream_typewriter(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#080C11";
+      ctx.fillRect(0, 0, w, h);
+
+      const px = w * 0.07;
+      const py = h * 0.10;
+      const pw = w * 0.86;
+      const ph = h * 0.80;
+      roundBox(ctx, px, py, pw, ph, 16 * unit, "#0D131B", "rgba(255,255,255,0.16)", 1.8 * unit);
+
+      // Window titlebar
+      roundBox(ctx, px, py, pw, 52 * unit, 16 * unit, "#141D28", null);
+      ctx.fillStyle = "#141D28";
+      ctx.fillRect(px, py + 36 * unit, pw, 16 * unit);
+      ctx.fillStyle = o.muted;
+      ctx.font = `700 ${Math.round(20 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(o.title || "HARDWARE DEBUG TERMINAL · LIVE STREAM", px + 28 * unit, py + 26 * unit);
+
+      // Top command typewriter pane
+      const cmd = raw.command || "rtt-viewer-cli protocol-decode field_capture.log --protocols auto --out-html report.html";
+      const typeP = sub(t, 0.03, 0.34);
+      const shown = cmd.slice(0, Math.round(cmd.length * typeP));
+      const cmdY = py + 102 * unit;
+      ctx.fillStyle = "#3FD394";
+      ctx.font = `800 ${Math.round(24 * unit)}px ${FONT_MONO}`;
+      ctx.fillText(">_", px + 28 * unit, cmdY);
+      ctx.fillStyle = o.ink;
+      ctx.font = `600 ${Math.round(23 * unit)}px ${FONT_MONO}`;
+      ctx.fillText(shown, px + 76 * unit, cmdY, pw - 110 * unit);
+      if (typeP < 1 || Math.floor(t * 14) % 2 === 0) {
+        const curW = Math.min(pw - 120 * unit, ctx.measureText(shown).width);
+        ctx.fillStyle = o.accent;
+        ctx.fillRect(px + 80 * unit + curW, cmdY - 14 * unit, 12 * unit, 28 * unit);
+      }
+
+      // Divider rule
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 1.5 * unit;
+      ctx.beginPath();
+      ctx.moveTo(px + 24 * unit, py + 142 * unit);
+      ctx.lineTo(px + pw - 24 * unit, py + 142 * unit);
+      ctx.stroke();
+
+      // Streaming RTT log lines
+      const logs = (Array.isArray(raw.logs) && raw.logs.length) ? raw.logs : [
+        { ts: "00:00.010", tag: "BOOT", text: "Cortex-M4 @ 168MHz · RTT CB @ 0x20001040" },
+        { ts: "00:00.024", tag: "MODBUS", text: "Slave 01 FC03 Read Holding Regs [240, 400] CRC OK (14.2ms)" },
+        { ts: "00:00.085", tag: "AT+URC", text: "AT+CSQ -> +CSQ: 28,0 -> OK (35.0ms)" },
+        { ts: "00:00.120", tag: "GNSS", text: "$GNGGA 31.2304N, 121.4737E · 11 sats · HDOP 0.92" },
+        { ts: "00:00.165", tag: "OK", text: "Exported timeline.html (Zero-CDN · 100% checksum pass)" },
+      ];
+
+      logs.forEach((lg, i) => {
+        const k = easeOutCubic(sub(t, 0.34 + i * 0.11, 0.45 + i * 0.11));
+        if (k <= 0.01) return;
+        const ly = py + 188 * unit + i * 82 * unit;
+        const tag = String(lg.tag || "INFO").toUpperCase();
+        const tcol = tag === "OK" ? "#3FD394" : (tag === "BOOT" ? "#F4C26B" : o.accent);
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.fillStyle = o.muted;
+        ctx.font = `600 ${Math.round(19 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(lg.ts || "00:00.000", px + 28 * unit, ly);
+        roundBox(ctx, px + 162 * unit, ly - 17 * unit, 108 * unit, 34 * unit, 6 * unit, "rgba(255,255,255,0.05)", tcol, 1.5 * unit);
+        ctx.fillStyle = tcol;
+        ctx.font = `800 ${Math.round(17 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillText(tag, px + 216 * unit, ly);
+        ctx.fillStyle = o.ink;
+        ctx.font = `500 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillText(lg.text || "", px + 288 * unit, ly, pw - 318 * unit);
+        ctx.restore();
+      });
+
+      // Pinned bottom telemetry status bar
+      const footY = py + ph - 52 * unit;
+      ctx.fillStyle = "#141D28";
+      ctx.fillRect(px + 2 * unit, footY, pw - 4 * unit, 50 * unit);
+      ctx.fillStyle = "#3FD394";
+      ctx.font = `700 ${Math.round(19 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.fillText(raw.footerTelemetry || "SWD 4MHz · CRC 100% · 0 DROPS · ZERO-CDN", px + 28 * unit, footY + 25 * unit);
+    },
   };
 
   window.AMVRecipes = {
-    version: "2.1.0",
+    version: "2.2.0",
     list() {
       return Object.keys(RECIPES);
     },

@@ -12,6 +12,7 @@ from .agent_spec import build_agent_authoring_spec
 from .audit import (
     audit_html_anti_slop,
     audit_html_layout_headless,
+    audit_manifest_script,
     audit_video_file,
     generate_contact_sheet,
     probe_frames,
@@ -259,6 +260,34 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict-motion",
         action="store_true",
         help="Fail on low-motion holds even in open/timeline mode.",
+    )
+    p_audit.add_argument(
+        "--check-script",
+        action="store_true",
+        help="Run zero-browser pre-render QA checking subtitle pace vs voiceover rate, text overflow budget, and A/V duration drift.",
+    )
+    p_audit.add_argument(
+        "--timeline",
+        default=None,
+        type=Path,
+        help="Optional resolved timeline.json for exact cue/frame drift verification with --check-script.",
+    )
+    p_audit.add_argument(
+        "--max-cps",
+        default=6.5,
+        type=float,
+        help="Max comfortable effective chars/sec for --check-script (default 6.5).",
+    )
+    p_audit.add_argument(
+        "--max-av-drift",
+        default=0.6,
+        type=float,
+        help="Max allowed total A/V duration drift in seconds for --check-script (default 0.6).",
+    )
+    p_audit.add_argument(
+        "--strict-script",
+        action="store_true",
+        help="Escalate --check-script warnings (pace/overflow/drift advisories) into hard failures.",
     )
     p_audit.add_argument("--samples", default=4, type=int, help="Number of frames to sample across video.")
     p_audit.add_argument(
@@ -741,13 +770,27 @@ def main(argv: list[str] | None = None) -> int:
         if args.manifest and args.manifest.is_file():
             manifest_obj = json.loads(args.manifest.read_text(encoding="utf-8"))
         if args.html is None and args.manifest and (args.video is None or args.check_cinema):
-            args.html = args.manifest.parent / manifest_obj.get("studio_html", "studio.html")
-        if args.video is None and args.html is None:
+            cand_html = args.manifest.parent / manifest_obj.get("studio_html", "studio.html")
+            if cand_html.is_file() or not args.check_script:
+                args.html = cand_html
+        if args.video is None and args.html is None and not args.check_script:
             parser.error("audit requires --manifest, --html or --video")
+        if args.check_script and args.manifest is None:
+            parser.error("--check-script requires --manifest")
         if args.check_cinema and args.html is None:
             parser.error("--check-cinema needs --manifest or --html")
         is_open = manifest_obj.get("profile") == "open" or manifest_obj.get("sync_mode") == "timeline"
         report: dict = {"passed": True}
+        if args.check_script and args.manifest is not None:
+            script_res = audit_manifest_script(
+                args.manifest,
+                timeline_path=args.timeline,
+                max_cps=args.max_cps,
+                max_av_drift_sec=args.max_av_drift,
+                strict_script=args.strict_script,
+            )
+            report["script_audit"] = script_res
+            report["passed"] = report["passed"] and script_res["passed"]
         if args.html is not None:
             advisory_only = args.check_cinema and not (args.check_layout or args.check_motion or args.min_camera_span > 0)
             html_res = audit_html_anti_slop(

@@ -38,12 +38,23 @@ V21_NEW_RECIPES = (
 )
 
 
+V22_HARDWARE_RECIPES = (
+    "pcb_layer_peel_compare",
+    "mcu_register_bitfield",
+    "logic_analyzer_trace",
+    "waterfall_cost_perf",
+    "architecture_dataflow_pulse",
+    "terminal_stream_typewriter",
+)
+
+
 def test_recipes_registry_schemas_and_arc_plan(capsys: pytest.CaptureFixture[str]) -> None:
     all_recipes = list_recipes()
-    assert len(all_recipes) == 26
+    assert len(all_recipes) == 32
     names = {r["name"] for r in all_recipes}
     assert len(names) == len(SHOT_RECIPES)
     assert set(V21_NEW_RECIPES).issubset(names)
+    assert set(V22_HARDWARE_RECIPES).issubset(names)
 
     # Every recipe exposes typed parameter schemas and common stage params.
     common_names = [p.name for p in COMMON_RECIPE_PARAMS]
@@ -66,6 +77,9 @@ def test_recipes_registry_schemas_and_arc_plan(capsys: pytest.CaptureFixture[str
         "hardware_teardown_callout",
         "pcb_trace_signal_flow",
         "turntable_3d_pedestal",
+        "pcb_layer_peel_compare",
+        "mcu_register_bitfield",
+        "logic_analyzer_trace",
     }
     data_recipes = list_recipes(category="data")
     assert {r["name"] for r in data_recipes} >= {
@@ -74,17 +88,19 @@ def test_recipes_registry_schemas_and_arc_plan(capsys: pytest.CaptureFixture[str
         "axis_rescale_shock",
         "gauge_needle_selftest",
         "benchmark_bar_race",
+        "waterfall_cost_perf",
     }
 
     assert get_recipe("scanline_annotate_focus")["recommended_sec"] == 5.0
     assert "chipLabel" in get_recipe("pcb_trace_signal_flow")["params"]
+    assert "registerName" in get_recipe("mcu_register_bitfield")["params"]
     with pytest.raises(KeyError):
         get_recipe("missing_recipe_xyz")
 
     arc = build_promo_arc_plan(duration_sec=60.0, fps=30)
     assert len(arc["stages"]) == 4
     assert arc["total_frames"] == 1800
-    assert arc["recipe_count"] == 26
+    assert arc["recipe_count"] == 32
 
     # Ensure every recipe key in Python registry exists verbatim in amv_recipes.js
     js_src = RECIPES_JS.read_text(encoding="utf-8")
@@ -102,7 +118,7 @@ def test_recipes_registry_schemas_and_arc_plan(capsys: pytest.CaptureFixture[str
 
     assert cli_main(["recipes", "categories"]) == 0
     cat_json = json.loads(capsys.readouterr().out)
-    assert cat_json["total_recipes"] == 26
+    assert cat_json["total_recipes"] == 32
 
     assert cli_main(["recipes", "arc", "--duration", "45", "--fps", "30"]) == 0
     arc_json = json.loads(capsys.readouterr().out)
@@ -150,7 +166,7 @@ def test_all_js_recipes_render_without_errors() -> None:
         )
         browser.close()
     assert errors == []
-    assert result["version"] == "2.1.0"
+    assert result["version"] == "2.2.0"
     stats = result["stats"]
     assert len(stats) == len(SHOT_RECIPES)
     py_names = {r.name for r in SHOT_RECIPES}

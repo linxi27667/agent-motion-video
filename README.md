@@ -61,7 +61,8 @@ uv run amv audit --video film/final.mp4
 - **真混音与自定义音效**：内置真实人声 RMS 侧链闪避（`bgm.ducking`）、可配 `audio.limiter`（`transparent`/`soft_clip`/`none`）、`bgm.outro_fade_sec`、`tts.tighten_pauses` / `tts.voice_eq` 开关，以及支持声像定位的声明式 `sfx` 轨道（任意本地 `.wav`/`.mp3`）。
 - **定点探针与单幕快渲**：`amv probe` 支持 `--frames`、`--scene`、`--at`、`--grid`；`amv render --scene <key>` 秒级导出单幕切片预览。
 - **分层门禁与 3D 尺子**：`canvas_text_audit.js` 支持 `ctx.clip()` 裁剪栈与单幕 `audit` 豁免；`open` 模式下 CSS 审美正则与静态停顿降级为 `advisories`（技术硬闸仅拦 JS 报错、音画漂移与损坏帧）；`AMV3D` 增补 `Mesh.quad`/`Mesh.box`/`Mesh.disc`、`AMV3D.project()` 与透明 `stage(..., { alpha: true })`。
-- **26 套 Canvas 2D 镜头配方库（v2.1.0 扩容 +10 套）**：在原有 16 套基础上新增 10 套技术讲解、硬件拆解、PCB/3D 展示、动态排版、代码 Diff、性能基准、分屏对比与发布会开场配方——`kinetic_word_slam`、`code_diff_walkthrough`、`benchmark_bar_race`、`hardware_teardown_callout`、`pcb_trace_signal_flow`、`architecture_node_graph`、`split_screen_verdict`、`launch_monolith_opener`、`turntable_3d_pedestal`、`terminal_command_cascade`，全部附带结构化参数 Schema（`amv recipes categories|list|show|arc`）。
+- **32 套 Canvas 2D 镜头配方库（v2.2.0 硬件/EDA 发布会扩容 +6 套）**：在 26 套通用电影配方基础上新增 6 套硬核嵌入式与 EDA 发布会镜头——`pcb_layer_peel_compare`（四层板铜层剥离对照）、`mcu_register_bitfield`（MCU 32 位寄存器位域高亮）、`logic_analyzer_trace`（多通道逻辑分析仪/示波器波形与协议解析追踪）、`waterfall_cost_perf`（BOM 成本/性能瀑布对比图）、`architecture_dataflow_pulse`（多总线架构数据流脉冲）与 `terminal_stream_typewriter`（双栏终端命令与实时 RTT 日志打字机面板），全部零 CDN 并支持 `amv recipes categories|list|show|arc`。
+- **渲染前静态脚本与音画质检（`amv audit --check-script` / `amv_audit check_script=true`）**：零浏览器、零 TTS 毫秒级预检字幕时长与配音语速匹配（CPS 过快/停顿过长/闪屏）、2 行安全区与窄屏文本溢出预算、长无标点气口预警以及总/单幕音画时长偏差（含 `timeline.json` 帧量化、SFX 越界、裁剪素材与本地 BGM 长度核验）。
 - **向后兼容**：既有 `--profile tutorial|launch`、`--blank`、`--mode`、`--theme/--palette` 与 `amv spec --legacy-amvkit` 均保留按需显式调用。
 
 ## 从一句话开始原创电影 · v1.3

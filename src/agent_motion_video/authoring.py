@@ -340,3 +340,84 @@ def validate_studio(manifest: dict) -> None:
         from .tutorial import validate_tutorial
 
         validate_tutorial(manifest)
+
+
+def resolve_timeline_plan(
+    manifest_path: Path,
+    *,
+    out_path: Path | None = None,
+    tts_mode: str = "silent",
+    voicebox_url: str | None = None,
+    tts_fallback: str = "silent",
+) -> dict:
+    """Resolve exact frame windows, durations, and cut timestamps without launching a browser."""
+    import tempfile
+
+    import imageio_ffmpeg
+
+    from .narration import estimate_speaking_duration, normalize_scene_clauses
+    from .paragraph import build_paragraphs
+    from .renderer import plan_fixed_timeline
+
+    m_path = Path(manifest_path).resolve()
+    manifest = json.loads(m_path.read_text(encoding="utf-8"))
+    validate_studio(manifest)
+    fps = int(manifest.get("fps", 30))
+    sm = manifest.get("sync_mode", "timeline")
+    if sm in ("paragraph", "timeline"):
+        default_speed = 1.0 if sm == "timeline" else 1.055
+        speed = float(manifest.get("render", {}).get("speed", default_speed))
+        with tempfile.TemporaryDirectory(prefix="amv_tl_") as td:
+            plans = build_paragraphs(
+                manifest,
+                m_path.parent,
+                Path(td) / "voice.wav",
+                ffmpeg=imageio_ffmpeg.get_ffmpeg_exe(),
+                fps=fps,
+                speed=speed,
+                tts_mode=tts_mode,
+                voicebox_url=voicebox_url,
+                tts_fallback=tts_fallback,
+            )
+    elif sm == "fixed":
+        plans, _ = plan_fixed_timeline(
+            [(s["key"], s["duration_sec"], s.get("subtitles") or []) for s in manifest["scenes"]], fps
+        )
+    else:
+        plans = []
+        cursor_f = 0
+        for idx, sc in enumerate(manifest["scenes"]):
+            cl = normalize_scene_clauses(sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses"))
+            dur = float(
+                sc.get("duration_sec")
+                or sum(estimate_speaking_duration(c.tts, 0, 0) for c in cl)
+                or 2.0
+            )
+            nf = max(1, round(dur * fps))
+            step = (nf / fps) / max(1, len(cl))
+            plans.append(
+                {
+                    "stage_idx": idx,
+                    "scene_key": sc["key"],
+                    "start_frame": cursor_f,
+                    "start_sec": round(cursor_f / fps, 6),
+                    "n_frames": nf,
+                    "stage_sec": nf / fps,
+                    "cuts": [round(i * step * fps) for i in range(max(1, len(cl)))],
+                    "cut_secs": [round(i * step, 6) for i in range(max(1, len(cl)))],
+                    "cues": [(i * step, (i + 1) * step, c.sub_html) for i, c in enumerate(cl)],
+                }
+            )
+            cursor_f += nf
+    total_frames = sum(p["n_frames"] for p in plans)
+    result = {
+        "fps": fps,
+        "frames": total_frames,
+        "duration_sec": round(total_frames / fps, 4),
+        "stages": plans,
+    }
+    if out_path is not None:
+        resolved_out = Path(out_path).resolve()
+        resolved_out.parent.mkdir(parents=True, exist_ok=True)
+        resolved_out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result

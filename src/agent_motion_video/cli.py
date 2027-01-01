@@ -17,7 +17,7 @@ from .audit import (
     probe_frames,
     render_styleframes,
 )
-from .authoring import SUPPORTED_LOOKS, scaffold_studio
+from .authoring import SUPPORTED_LOOKS, resolve_timeline_plan, scaffold_studio
 from .beat_bgm import (
     DEFAULT_BEAT_OFFSET_SEC,
     DEFAULT_BEAT_SEC,
@@ -41,8 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"agent-motion-video {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # 1. detect
+    # 1. detect / doctor
     sub.add_parser("detect", help="Inspect Python, ffmpeg, Edge/Chrome, and CJK font readiness.")
+    sub.add_parser("doctor", help="Inspect full Open Director readiness (environment, recipe count, MCP schema stats).")
 
     # 2. init
     p_init = sub.add_parser(
@@ -458,6 +459,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec_arc = rec_sub.add_parser("arc", help="Compute a 4-stage promo energy-arc duration plan.")
     p_rec_arc.add_argument("--duration", default=45.0, type=float)
     p_rec_arc.add_argument("--fps", default=30, type=int)
+    rec_sub.add_parser("categories", help="List shot-recipe counts grouped by category.")
 
     # 14. tts (Voicebox local TTS server probe & voices)
     p_tts = sub.add_parser("tts", help="Inspect optional local Voicebox TTS server readiness and voice profiles.")
@@ -487,6 +489,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_3d.add_argument("--blender-exe", default=None)
     p_3d.add_argument("--dry-run", action="store_true")
     p_3d.add_argument("--fallback-webgl", action="store_true")
+
+    # 16. mcp (zero-dependency stdio JSON-RPC 2.0 MCP Server)
+    p_mcp = sub.add_parser(
+        "mcp",
+        help="Start zero-dependency stdio JSON-RPC 2.0 MCP server exposing curated Open Director tools.",
+    )
+    p_mcp.add_argument(
+        "--schema-stats",
+        action="store_true",
+        help="Print compact MCP tool count & JSON schema byte-size stats and exit.",
+    )
 
     return parser
 
@@ -537,67 +550,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "timeline":
-        import tempfile
-
-        from .authoring import validate_studio
-        from .paragraph import build_paragraphs
-        from .renderer import plan_fixed_timeline
-
-        m_path = args.manifest.resolve()
-        manifest = json.loads(m_path.read_text(encoding="utf-8"))
-        validate_studio(manifest)
-        fps = int(manifest.get("fps", 30))
-        sm = manifest.get("sync_mode", "timeline")
-        if sm in ("paragraph", "timeline"):
-            default_speed = 1.0 if sm == "timeline" else 1.055
-            speed = float(manifest.get("render", {}).get("speed", default_speed))
-            with tempfile.TemporaryDirectory(prefix="amv_tl_") as td:
-                import imageio_ffmpeg
-
-                plans = build_paragraphs(
-                    manifest,
-                    m_path.parent,
-                    Path(td) / "voice.wav",
-                    ffmpeg=imageio_ffmpeg.get_ffmpeg_exe(),
-                    fps=fps,
-                    speed=speed,
-                    tts_mode=args.tts_mode,
-                    voicebox_url=args.voicebox_url,
-                    tts_fallback=args.tts_fallback,
-                )
-        elif sm == "fixed":
-            plans, _ = plan_fixed_timeline(
-                [(s["key"], s["duration_sec"], s.get("subtitles") or []) for s in manifest["scenes"]], fps
-            )
-        else:
-            from .narration import estimate_speaking_duration, normalize_scene_clauses
-
-            plans = []
-            cursor_f = 0
-            for idx, sc in enumerate(manifest["scenes"]):
-                cl = normalize_scene_clauses(sc.get("narration") or "", sc.get("subtitles"), sc.get("clauses"))
-                dur = float(sc.get("duration_sec") or sum(estimate_speaking_duration(c.tts, 0, 0) for c in cl) or 2.0)
-                nf = max(1, round(dur * fps))
-                step = (nf / fps) / max(1, len(cl))
-                plans.append(
-                    {
-                        "stage_idx": idx,
-                        "scene_key": sc["key"],
-                        "start_frame": cursor_f,
-                        "start_sec": round(cursor_f / fps, 6),
-                        "n_frames": nf,
-                        "stage_sec": nf / fps,
-                        "cuts": [round(i * step * fps) for i in range(max(1, len(cl)))],
-                        "cut_secs": [round(i * step, 6) for i in range(max(1, len(cl)))],
-                        "cues": [(i * step, (i + 1) * step, c.sub_html) for i, c in enumerate(cl)],
-                    }
-                )
-                cursor_f += nf
-        total_frames = sum(p["n_frames"] for p in plans)
-        result = {"fps": fps, "frames": total_frames, "duration_sec": round(total_frames / fps, 4), "stages": plans}
-        if args.out is not None:
-            args.out.resolve().parent.mkdir(parents=True, exist_ok=True)
-            args.out.resolve().write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        result = resolve_timeline_plan(
+            args.manifest,
+            out_path=args.out,
+            tts_mode=args.tts_mode,
+            voicebox_url=args.voicebox_url,
+            tts_fallback=args.tts_fallback,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
@@ -648,6 +607,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "detect":
         result = detect_environment()
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "doctor":
+        from .mcp_server import dispatch_tool
+
+        result = dispatch_tool("amv_doctor", {})
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
@@ -919,7 +885,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "recipes":
-        from .recipes import build_promo_arc_plan, get_recipe, list_recipes
+        from .recipes import (
+            SHOT_RECIPES,
+            build_promo_arc_plan,
+            get_recipe,
+            list_recipe_categories,
+            list_recipes,
+        )
 
         rc = args.recipes_cmd
         if rc == "list":
@@ -929,6 +901,8 @@ def main(argv: list[str] | None = None) -> int:
                 result = get_recipe(args.name)
             except KeyError as exc:
                 parser.error(str(exc))
+        elif rc == "categories":
+            result = {"total_recipes": len(SHOT_RECIPES), "categories": list_recipe_categories()}
         else:
             result = build_promo_arc_plan(duration_sec=args.duration, fps=args.fps)
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -969,6 +943,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 2 if result.get("status") == "blender_missing" else 0
+
+    if args.command == "mcp":
+        from .mcp_server import get_schema_stats, serve_stdio
+
+        if args.schema_stats:
+            print(json.dumps(get_schema_stats(), ensure_ascii=False, indent=2))
+            return 0
+        return serve_stdio()
 
     return 1
 

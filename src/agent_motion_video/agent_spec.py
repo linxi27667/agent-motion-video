@@ -16,6 +16,7 @@ from .director import (
     resolve_auto_palette,
 )
 from .modes import MODE_GUIDES, starter
+from .recipes import SHOT_RECIPES
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES
 
 
@@ -86,6 +87,15 @@ def build_open_director_spec(topic: str = "", aspect: str = "16:9") -> dict:
             "amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png",
             "amv audit --video film/final.mp4",
         ],
+        "mcp_server": {
+            "command": "amv mcp",
+            "schema_stats": "amv mcp --schema-stats",
+            "transport": "stdio JSON-RPC 2.0 (zero external SDK)",
+        },
+        "recipe_catalog": {
+            "count": len(SHOT_RECIPES),
+            "command": "amv recipes list|show|arc|categories",
+        },
         "legacy_note": "Legacy templates/palettes/AMVKit are demoted and opt-in only via `--theme`, `--palette`, `--profile tutorial|launch`, or `--legacy-amvkit`.",
     }
 
@@ -256,7 +266,7 @@ def build_agent_authoring_spec(
             "blender_3d_bridge": "amv render-3d --model board.glb --out orbit.mp4 [--camera turntable|macro_sweep|top_tilt --material pcb_dark_gold --dry-run --fallback-webgl].",
             "footage_editing": "amv footage {probe|trim|concat|align-audio|compose|render-edl|grade} (video-use MIT primitives: speed ramp, 30ms fades, signalstats auto-grade, hybrid motion overlays, subtitles-last, -14 LUFS loudnorm).",
             "reference_reverse": "amv reverse --video ref.mp4 --out manifest.json [--breakdown-out breakdown.json --write-shots] (rea-video Apache-2.0 heuristics, zero OpenCV).",
-            "shot_recipes": "window.AMVRecipes (16 zero-dependency Canvas 2D recipes adapted from video-shotcraft Apache-2.0). Query via `amv recipes list|show|arc`.",
+            "shot_recipes": f"window.AMVRecipes ({len(SHOT_RECIPES)} zero-dependency Canvas 2D recipes). Query via `amv recipes list|show|arc|categories`.",
             "local_tts": "amv tts {probe|voices} and --tts-mode {edge|voicebox|auto|silent} [--voicebox-url URL --tts-fallback edge|silent|none] (Voicebox MIT OpenAI-compatible HTTP adapter).",
         },
     }

@@ -1,0 +1,1298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>agent-motion-video v2.1.0 · Open Director WebGL2 &amp; Canvas Video Engine</title>
+<meta name="description" content="Zero-template Open Director motion video engine with hybrid timeline, real RMS sidechain ducking, AMV3D WebGL2 stage, 26 Canvas 2D cinema recipes, and zero-dependency stdio MCP server.">
+<style>
+:root {
+  --bg: #F6F5F0;
+  --surface: #FFFFFF;
+  --surface-alt: #EFECE4;
+  --surface-subtle: #FAF9F5;
+  --border: #DFDDD4;
+  --border-strong: #C7C2B4;
+  --stage: #101419;
+  --stage-bar: #171D24;
+  --stage-line: #27303A;
+  --ink: #141619;
+  --ink-body: #3A3F47;
+  --ink-muted: #656C76;
+  --accent: #0E6B47;
+  --accent-hover: #0B5538;
+  --accent-tint: #EAF5EF;
+  --accent-line: #B5DCC8;
+  --brass: #9A5B13;
+  --brass-tint: #FAF3E7;
+  --brass-line: #E5CEAC;
+  --cyan: #156C8A;
+  --cyan-tint: #EAF4F8;
+  --cyan-line: #B8DAE6;
+  --crimson: #B42318;
+  --crimson-tint: #FEF2F2;
+  --crimson-line: #F7C6C4;
+  --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; overflow-x: clip; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink-body);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.62;
+  overflow-x: clip;
+}
+.mono { font-family: var(--mono); }
+.num { font-variant-numeric: tabular-nums; }
+a { color: inherit; text-decoration: none; }
+button, input { font-family: inherit; }
+button { cursor: pointer; }
+code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.container { max-width: 1260px; margin: 0 auto; padding: 0 24px; }
+
+/* Sticky Topbar */
+.topbar {
+  position: sticky; top: 0; z-index: 40; height: 56px;
+  background: rgba(246, 245, 240, 0.96);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+  height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; flex-shrink: 0; }
+.brand-mark {
+  width: 28px; height: 24px; border-radius: 4px; background: var(--ink); color: #FFFFFF;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+}
+.brand-name { font-size: 15px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+.ver-chip {
+  font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--accent);
+  background: var(--accent-tint); border: 1px solid var(--accent-line);
+  border-radius: 4px; padding: 1px 7px;
+}
+.nav-links { display: flex; align-items: center; gap: 18px; overflow-x: auto; min-width: 0; }
+.nav-links a {
+  font-size: 13px; font-weight: 500; color: var(--ink-muted); white-space: nowrap; flex-shrink: 0;
+  padding: 4px 0; border-bottom: 2px solid transparent;
+}
+.nav-links a:hover { color: var(--ink); border-bottom-color: var(--ink); }
+.top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 12px; border-radius: 4px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+  font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.btn:hover { background: var(--surface-subtle); border-color: var(--ink); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+/* Hero */
+.hero { padding: 44px 0 32px; border-bottom: 1px solid var(--border); }
+.hero-kicker {
+  display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 600;
+  color: var(--brass); background: var(--brass-tint); border: 1px solid var(--brass-line);
+  border-radius: 4px; padding: 2px 9px; margin-bottom: 14px; letter-spacing: 0.02em;
+}
+.hero-title {
+  margin: 0 0 12px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.15;
+  color: var(--ink); font-weight: 800; letter-spacing: -0.025em; max-width: 900px;
+}
+.hero-sub {
+  margin: 0 0 22px; max-width: 820px; font-size: 15.5px; color: var(--ink-body);
+}
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
+.kpi-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); overflow: hidden;
+}
+.kpi-cell { padding: 15px 18px; border-right: 1px solid var(--border); min-width: 0; }
+.kpi-cell:last-child { border-right: none; }
+.kpi-val {
+  font-family: var(--mono); font-variant-numeric: tabular-nums;
+  font-size: 21px; font-weight: 700; color: var(--ink); line-height: 1.2;
+}
+.kpi-val.pass { color: var(--accent); }
+.kpi-val.brass { color: var(--brass); }
+.kpi-lbl { margin-top: 4px; font-size: 12px; color: var(--ink-muted); }
+
+/* Sections */
+.section { padding: 44px 0; border-bottom: 1px solid var(--border); }
+.section:last-of-type { border-bottom: none; }
+.sec-head { margin-bottom: 20px; }
+.sec-num { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--brass); letter-spacing: 0.05em; }
+.sec-title { margin: 4px 0 6px; font-size: 23px; color: var(--ink); font-weight: 700; letter-spacing: -0.015em; }
+.sec-desc { margin: 0; max-width: 840px; font-size: 14px; color: var(--ink-muted); }
+
+/* Panels & Dark Cinema Stage */
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 18px;
+}
+.stage-frame {
+  background: var(--stage); border: 1px solid var(--stage-line); border-radius: 6px;
+  overflow: hidden; display: flex; flex-direction: column; min-width: 0;
+}
+.stage-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; background: var(--stage-bar); border-bottom: 1px solid var(--stage-line);
+}
+.stage-title { font-family: var(--mono); font-size: 12px; font-weight: 600; color: #D7DEE7; }
+.stage-meta { font-family: var(--mono); font-size: 11.5px; color: #919CA8; font-variant-numeric: tabular-nums; }
+.stage-body {
+  flex: 1;
+  padding: 16px;
+  background-color: var(--stage);
+  background-image:
+    linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.stage-foot {
+  padding: 9px 14px; background: var(--stage-bar); border-top: 1px solid var(--stage-line);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  font-size: 12px; color: #9BA5B2;
+}
+.stage-foot code {
+  background: #232C37; color: #E5EEF7; border: 1px solid #344151;
+}
+
+.tab-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab-btn {
+  padding: 5px 11px; border-radius: 4px; border: 1px solid var(--stage-line);
+  background: transparent; color: #B9C3CE; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.tab-btn:hover { border-color: #7D8896; color: #FFFFFF; }
+.tab-btn.active { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+
+.light-tab {
+  padding: 6px 12px; border-radius: 4px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--ink-body); font-size: 12.5px; font-weight: 600;
+}
+.light-tab:hover { border-color: var(--ink); color: var(--ink); }
+.light-tab.active { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+
+/* Layouts */
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 16px; align-items: stretch; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.principles-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.principle-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 13px;
+}
+.principle-k { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--accent); }
+.principle-t { margin: 4px 0 4px; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.principle-p { margin: 0; font-size: 12.5px; color: var(--ink-muted); line-height: 1.5; }
+
+/* Showcase gallery image */
+.showcase-img-wrap { display: flex; justify-content: center; align-items: center; min-height: 310px; }
+.showcase-img-wrap img { max-width: 100%; max-height: 440px; border-radius: 4px; display: block; border: 1px solid #2A333E; }
+
+/* Telemetry strip inside interactive stages */
+.telem-row {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 12px;
+}
+.telem-cell {
+  background: #151B22; border: 1px solid #252E38; border-radius: 4px; padding: 8px 10px;
+}
+.telem-k { font-family: var(--mono); font-size: 10.5px; color: #84909D; text-transform: uppercase; }
+.telem-v { font-family: var(--mono); font-size: 13.5px; font-weight: 700; color: #F1F5F9; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.telem-v.accent { color: #4ADE80; }
+.telem-v.gold { color: #F4C26B; }
+.telem-v.cyan { color: #58D8FF; }
+
+.scrubber-bar {
+  display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px;
+  background: #151B22; border: 1px solid #252E38; border-radius: 4px;
+}
+.scrubber-bar label { font-family: var(--mono); font-size: 12px; color: #C5CFD9; white-space: nowrap; }
+.scrubber-bar input[type="range"] { flex: 1; accent-color: #3FD394; cursor: pointer; }
+
+/* 3D Canvas Stage */
+#amv3d-canvas {
+  width: 100%; height: 340px; display: block; border-radius: 4px;
+  background: #0C1015; border: 1px solid #232B35;
+}
+.spec-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.spec-item {
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-subtle);
+}
+.spec-item > strong { display: block; font-size: 13px; color: var(--ink); margin-bottom: 2px; }
+.spec-item span { font-size: 12.5px; color: var(--ink-muted); }
+
+/* Recipe Catalog */
+.catalog-controls {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill {
+  padding: 5px 10px; border-radius: 4px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--ink-body); font-size: 12px; font-weight: 600;
+}
+.pill:hover { border-color: var(--ink); color: var(--ink); }
+.pill.active { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+.search-input {
+  height: 32px; width: 250px; max-width: 100%; padding: 0 10px;
+  border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface);
+  color: var(--ink); font-size: 13px;
+}
+.search-input:focus { outline: none; border-color: var(--accent); }
+
+.recipe-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+}
+.recipe-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+  padding: 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.recipe-card:hover { border-color: var(--border-strong); }
+.recipe-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.recipe-name { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--ink); word-break: break-word; }
+.badge-row { display: flex; gap: 5px; flex-shrink: 0; }
+.cat-badge {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+  padding: 1px 6px; border-radius: 3px;
+  background: var(--cyan-tint); color: var(--cyan); border: 1px solid var(--cyan-line);
+}
+.new-badge {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+  padding: 1px 6px; border-radius: 3px;
+  background: var(--accent-tint); color: var(--accent); border: 1px solid var(--accent-line);
+}
+.recipe-desc { margin: 0; font-size: 12.5px; color: var(--ink-body); flex: 1; }
+.recipe-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-family: var(--mono); font-size: 11px; color: var(--ink-muted);
+  border-top: 1px solid var(--border); padding-top: 7px;
+}
+.recipe-params { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); word-break: break-word; }
+
+/* Code Blocks & MCP Table */
+.code-box {
+  position: relative; background: var(--stage); color: #E2E8F0; border: 1px solid var(--stage-line);
+  border-radius: 6px; overflow: hidden;
+}
+.code-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 8px 12px;
+  background: var(--stage-bar); border-bottom: 1px solid var(--stage-line);
+}
+.code-pre {
+  margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--mono);
+  font-size: 12.5px; line-height: 1.6; color: #E5ECF3;
+}
+.copy-btn {
+  padding: 3px 9px; border-radius: 4px; border: 1px solid #394452; background: #202833;
+  color: #D8E0E8; font-family: var(--mono); font-size: 11px; font-weight: 600;
+}
+.copy-btn:hover { border-color: #6B7B8F; color: #FFFFFF; }
+
+.mcp-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { background: var(--surface-alt); font-size: 12px; font-weight: 700; color: var(--ink); }
+tr:last-child td { border-bottom: none; }
+
+footer {
+  padding: 28px 0 40px; border-top: 1px solid var(--border); color: var(--ink-muted); font-size: 12.5px;
+}
+.footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
+.footer-links a:hover { color: var(--ink); text-decoration: underline; }
+
+@media (max-width: 1024px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .principles-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .recipe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .telem-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-cell:nth-child(2) { border-right: none; }
+  .kpi-cell:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  .principles-grid, .recipe-grid, .grid-3 { grid-template-columns: 1fr; }
+  .nav-links { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark">AMV</span>
+      <span class="brand-name">agent-motion-video</span>
+      <span class="ver-chip num">v2.1.0</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary navigation">
+      <a href="#architecture">Architecture</a>
+      <a href="#timeline">Hybrid Timeline</a>
+      <a href="#audio">RMS Ducking</a>
+      <a href="#stage3d">3D Stage</a>
+      <a href="#recipes">26 Recipes</a>
+      <a href="#quickstart">CLI &amp; MCP</a>
+    </nav>
+    <div class="top-actions">
+      <a class="btn" href="https://github.com/linxi27667/agent-motion-video/releases/tag/v2.1.0" target="_blank" rel="noopener">Release v2.1.0</a>
+      <a class="btn btn-primary" href="https://github.com/linxi27667/agent-motion-video" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- HERO -->
+  <section class="hero">
+    <div class="container">
+      <span class="hero-kicker">OPEN DIRECTOR BASE · v2.1.0 · ZERO-CDN ENGINE</span>
+      <h1 class="hero-title">Compile Cinema-Grade Motion Videos Like Code — Without Template Lock-In.</h1>
+      <p class="hero-sub">
+        <strong>agent-motion-video</strong> separates creative direction (owned 100% by your AI director or engineer) from deterministic compilation.
+        Author raw HTML5 Canvas 2D, <code>AMV3D</code> WebGL2 shaders, native video tracks, and 26 cinema shot recipes on a hybrid timeline with real 48&nbsp;kHz RMS sidechain ducking, clip-aware layout gates, and a zero-dependency stdio MCP server.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#quickstart">CLI &amp; MCP Quickstart</a>
+        <a class="btn" href="#recipes">Browse 26 Shot Recipes</a>
+        <a class="btn" href="#timeline">Inspect Hybrid Timeline</a>
+        <a class="btn" href="https://github.com/linxi27667/agent-motion-video/blob/main/docs/AGENT_DIRECTOR_CHARTER.md" target="_blank" rel="noopener">Open Director Charter</a>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-cell">
+          <div class="kpi-val pass num">26 Presets</div>
+          <div class="kpi-lbl">Zero-dep Canvas 2D recipes with typed parameter schemas</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-val num">12 MCP Tools</div>
+          <div class="kpi-lbl">Stdio JSON-RPC 2.0 server · 7.90 KB schema · zero SDK</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-val brass num">1080p 30/60fps</div>
+          <div class="kpi-lbl">Lossless PNG frame pipe · exact SRT + dry voice stem</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-val pass num">0 Chrome Lock</div>
+          <div class="kpi-lbl">True stage: open #gl-canvas + #hero-canvas + hybrid sync</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 01. ARCHITECTURE -->
+  <section class="section" id="architecture">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">01 / OPEN DIRECTOR ARCHITECTURE</div>
+        <h2 class="sec-title">True Stage · True Clock · True Mix · True Eye · True Gate</h2>
+        <p class="sec-desc">
+          Change one spoken clause or camera keyframe and the entire film — frame windows, word-synced subtitles, RMS ducking envelope, stereo SFX cues, and H.264/AAC export — recompiles deterministically.
+        </p>
+      </div>
+
+      <div class="stage-frame" style="margin-bottom: 18px;">
+        <div class="stage-bar">
+          <span class="stage-title">OPEN DIRECTOR v2.1 COMPILATION PIPELINE</span>
+          <span class="stage-meta">CLI (`amv`) · STDIO MCP (`amv mcp`) · ZERO-CDN RUNTIME</span>
+        </div>
+        <div class="stage-body">
+          <svg viewBox="0 0 1160 252" width="100%" role="img" aria-label="Open Director v2.1 Compilation Pipeline Diagram">
+            <defs>
+              <marker id="arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#58D8FF"/>
+              </marker>
+              <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#3FD394"/>
+              </marker>
+              <marker id="arr-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#F4C26B"/>
+              </marker>
+            </defs>
+
+            <!-- Node 1: AI Director / MCP -->
+            <rect x="14" y="34" width="188" height="148" rx="7" fill="#161E27" stroke="#58D8FF" stroke-width="1.5"/>
+            <text x="28" y="58" fill="#58D8FF" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">01 · AUTHOR &amp; MCP</text>
+            <text x="28" y="82" fill="#F3F7FB" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">AI Director / CLI</text>
+            <text x="28" y="106" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="11">amv mcp (12 tools)</text>
+            <text x="28" y="124" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="11">amv spec / author</text>
+            <text x="28" y="142" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="11">manifest.json</text>
+            <text x="28" y="160" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="11">shots.js + assets</text>
+
+            <line x1="202" y1="108" x2="236" y2="108" stroke="#58D8FF" stroke-width="2" marker-end="url(#arr-cyan)"/>
+
+            <!-- Node 2: Stage + Recipes + 3D -->
+            <rect x="242" y="20" width="210" height="176" rx="7" fill="#161E27" stroke="#3FD394" stroke-width="1.5"/>
+            <text x="256" y="44" fill="#3FD394" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">02 · TRUE STAGE</text>
+            <text x="256" y="68" fill="#F3F7FB" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">Headless Chromium</text>
+            <rect x="256" y="80" width="182" height="24" rx="4" fill="#1E2B38" stroke="#2F4458"/>
+            <text x="266" y="96" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">#gl-canvas · AMV3D WebGL2</text>
+            <rect x="256" y="110" width="182" height="24" rx="4" fill="#1E2B38" stroke="#2F4458"/>
+            <text x="266" y="126" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">#hero-canvas · 26 Recipes</text>
+            <rect x="256" y="140" width="182" height="24" rx="4" fill="#1E2B38" stroke="#2F4458"/>
+            <text x="266" y="156" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">scene.video + Blender 3D</text>
+            <text x="256" y="184" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="10.5">t, timeSec, globalSec, cuts</text>
+
+            <line x1="452" y1="108" x2="486" y2="108" stroke="#3FD394" stroke-width="2" marker-end="url(#arr-green)"/>
+
+            <!-- Node 3: Hybrid Timeline & Audio -->
+            <rect x="492" y="20" width="214" height="176" rx="7" fill="#161E27" stroke="#F4C26B" stroke-width="1.5"/>
+            <text x="506" y="44" fill="#F4C26B" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">03 · TIMELINE &amp; MIX</text>
+            <text x="506" y="68" fill="#F3F7FB" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">Hybrid Audio Clock</text>
+            <text x="506" y="94" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">Edge / Voicebox / Silent</text>
+            <text x="506" y="114" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">Word-synced SRT captions</text>
+            <text x="506" y="134" fill="#F4C26B" font-family="ui-monospace,Consolas,monospace" font-size="11">RMS Sidechain Ducking</text>
+            <text x="506" y="154" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">Stereo SFX + Limiter</text>
+            <text x="506" y="178" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="10.5">48 kHz sample-locked WAV</text>
+
+            <line x1="706" y1="108" x2="740" y2="108" stroke="#F4C26B" stroke-width="2" marker-end="url(#arr-gold)"/>
+
+            <!-- Node 4: Probe & Tiered Gate -->
+            <rect x="746" y="34" width="184" height="148" rx="7" fill="#161E27" stroke="#58D8FF" stroke-width="1.5"/>
+            <text x="760" y="58" fill="#58D8FF" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">04 · EYE &amp; GATE</text>
+            <text x="760" y="82" fill="#F3F7FB" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">Probe &amp; Audit</text>
+            <text x="760" y="106" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">amv probe --frames/--at</text>
+            <text x="760" y="124" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">ctx.clip() text audit</text>
+            <text x="760" y="142" fill="#D9E6F2" font-family="ui-monospace,Consolas,monospace" font-size="11">Hard gates vs advisories</text>
+            <text x="760" y="160" fill="#9FB0C2" font-family="ui-monospace,Consolas,monospace" font-size="11">AV sync &amp; black-frame QA</text>
+
+            <line x1="930" y1="108" x2="964" y2="108" stroke="#3FD394" stroke-width="2" marker-end="url(#arr-green)"/>
+
+            <!-- Node 5: Deliverables -->
+            <rect x="970" y="34" width="176" height="148" rx="7" fill="#122720" stroke="#3FD394" stroke-width="1.8"/>
+            <text x="984" y="58" fill="#3FD394" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">05 · DELIVERABLES</text>
+            <text x="984" y="82" fill="#FFFFFF" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">Production Master</text>
+            <text x="984" y="106" fill="#C9F5DF" font-family="ui-monospace,Consolas,monospace" font-size="11">final.mp4 (H.264/AAC)</text>
+            <text x="984" y="124" fill="#C9F5DF" font-family="ui-monospace,Consolas,monospace" font-size="11">dry_voice.mp4 stem</text>
+            <text x="984" y="142" fill="#C9F5DF" font-family="ui-monospace,Consolas,monospace" font-size="11">captions.srt (UTF-8)</text>
+            <text x="984" y="160" fill="#C9F5DF" font-family="ui-monospace,Consolas,monospace" font-size="11">timeline.json + QA grid</text>
+
+            <!-- Fast single-scene feedback loop -->
+            <path d="M 838 182 L 838 228 L 108 228 L 108 188" fill="none" stroke="#6E8296" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#arr-cyan)"/>
+            <rect x="332" y="214" width="496" height="26" rx="4" fill="#17202B" stroke="#2D3C4E"/>
+            <text x="580" y="231" text-anchor="middle" fill="#B5C6D6" font-family="ui-monospace,Consolas,monospace" font-size="11">FAST ITERATION LOOP: amv probe --scene opening  →  amv render --scene opening (seconds)</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Real Production Stills Viewer -->
+      <div class="grid-2">
+        <div class="stage-frame">
+          <div class="stage-bar">
+            <div class="tab-group" id="showcase-tabs">
+              <button class="tab-btn active" data-shot="real" type="button">Real Production (3m10s · 5,701f)</button>
+              <button class="tab-btn" data-shot="sample" type="button">Built-in 5-Act Flagship Sample</button>
+            </div>
+            <span class="stage-meta" id="showcase-meta">1080p30 · PNG PIPE · 102 SRT CUES</span>
+          </div>
+          <div class="stage-body showcase-img-wrap">
+            <img id="showcase-img" src="showcase-v6-real.jpg" alt="Real-world 1080p tutorial contact sheet compiled by agent-motion-video">
+          </div>
+          <div class="stage-foot">
+            <span id="showcase-caption">Six keyframes extracted directly from a published 3m10s hardware schematic tutorial compiled with zero screen recording.</span>
+            <span class="mono">docs/showcase-v6-real.jpg</span>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <h3 style="margin:0; font-size:17px; color:var(--ink);">Five Open Director Charter Principles</h3>
+          <p style="margin:0; font-size:13px; color:var(--ink-muted);">
+            Default <code>amv author</code> ships strictly 4 minimal files: <code>manifest.json</code>, <code>studio.html</code>, <code>amv_3d.js</code>, and <code>shots.js</code> — zero forced HUD progress bars, zero post-FX filters, and natural <code>1.0x</code> speech speed.
+          </p>
+          <ul class="spec-list">
+            <li class="spec-item">
+              <strong>1. Creative Sovereignty</strong>
+              <span>100% ownership of layout, palette, shaders, motion, and pacing. Legacy profiles (<code>tutorial</code>, <code>launch</code>, <code>classic</code>) remain strictly opt-in.</span>
+            </li>
+            <li class="spec-item">
+              <strong>2. Deterministic Rich Clock</strong>
+              <span>Every shot receives exact <code>t</code>, <code>timeSec</code>, <code>durationSec</code>, <code>globalSec</code>, <code>totalSec</code>, <code>frame</code>, <code>fps</code>, and <code>cuts</code> for parallel multi-worker rendering.</span>
+            </li>
+            <li class="spec-item">
+              <strong>3. Tiered Verification Gates</strong>
+              <span>Hard tech gates catch JS errors, broken A/V streams, &gt;0.5s drift, and unclipped offscreen text; CSS heuristics &amp; dramatic static holds report as advisories in <code>open</code> mode.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02. HYBRID TIMELINE -->
+  <section class="section" id="timeline">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">02 / HYBRID FREEFORM TIMELINE</div>
+        <h2 class="sec-title">Mix Visual-Only, Word-Synced Speech, Silent-Sub &amp; Caption Beats in One Film</h2>
+        <p class="sec-desc">
+          <code>sync_mode: "timeline"</code> removes rigid scene uniformity. Drag the studio playhead below to inspect how deterministic frame coordinates, subtitles, and RMS audio tracks align sample-for-sample.
+        </p>
+      </div>
+
+      <div class="stage-frame">
+        <div class="stage-bar">
+          <span class="stage-title">MULTI-TRACK HYBRID TIMELINE · 14.00s @ 30 FPS (420 FRAMES)</span>
+          <span class="stage-meta" id="tl-mode-badge">SCENE 01 · VISUAL-ONLY OPENER</span>
+        </div>
+        <div class="stage-body">
+          <svg id="timeline-svg" viewBox="0 0 1120 278" width="100%" role="img" aria-label="Interactive Hybrid Multi-Track Timeline Diagram">
+            <!-- Time ruler -->
+            <rect x="130" y="10" width="970" height="24" rx="3" fill="#171E27"/>
+            <g id="tl-ruler" fill="#8B98A6" font-family="ui-monospace,Consolas,monospace" font-size="10.5"></g>
+
+            <!-- Track Labels -->
+            <g font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">
+              <rect x="10" y="42" width="112" height="44" rx="4" fill="#171F2A" stroke="#283544"/>
+              <text x="20" y="61" fill="#58D8FF">V1 STAGE</text>
+              <text x="20" y="77" fill="#7D8C9C" font-size="9.5" font-weight="400">Canvas / GL2 / MP4</text>
+
+              <rect x="10" y="94" width="112" height="36" rx="4" fill="#171F2A" stroke="#283544"/>
+              <text x="20" y="116" fill="#F4C26B">T1 CAPTIONS</text>
+
+              <rect x="10" y="138" width="112" height="40" rx="4" fill="#171F2A" stroke="#283544"/>
+              <text x="20" y="162" fill="#3FD394">A1 VOICE</text>
+
+              <rect x="10" y="186" width="112" height="42" rx="4" fill="#171F2A" stroke="#283544"/>
+              <text x="20" y="205" fill="#E39B4B">A2 BGM DUCK</text>
+              <text x="20" y="220" fill="#7D8C9C" font-size="9.5" font-weight="400">RMS Sidechain</text>
+
+              <rect x="10" y="236" width="112" height="32" rx="4" fill="#171F2A" stroke="#283544"/>
+              <text x="20" y="256" fill="#C4D4E4">A3 STEREO SFX</text>
+            </g>
+
+            <!-- Track Backgrounds -->
+            <rect x="130" y="42" width="970" height="44" rx="4" fill="#121820" stroke="#222C38"/>
+            <rect x="130" y="94" width="970" height="36" rx="4" fill="#121820" stroke="#222C38"/>
+            <rect x="130" y="138" width="970" height="40" rx="4" fill="#121820" stroke="#222C38"/>
+            <rect x="130" y="186" width="970" height="42" rx="4" fill="#121820" stroke="#222C38"/>
+            <rect x="130" y="236" width="970" height="32" rx="4" fill="#121820" stroke="#222C38"/>
+
+            <!-- V1 Clips (scale: 130 + sec/14 * 970) -->
+            <!-- Scene 1: 0..3s -> x=130..337.8 -->
+            <rect x="132" y="46" width="204" height="36" rx="4" fill="#183244" stroke="#58D8FF" stroke-width="1.3"/>
+            <text x="142" y="62" fill="#E8F6FF" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">01 opening (3.0s)</text>
+            <text x="142" y="76" fill="#89C7E0" font-family="ui-monospace,Consolas,monospace" font-size="10">Visual-only · duration_sec</text>
+
+            <!-- Scene 2: 3..8.5s -> x=338..719 -->
+            <rect x="340" y="46" width="378" height="36" rx="4" fill="#163529" stroke="#3FD394" stroke-width="1.3"/>
+            <text x="350" y="62" fill="#E6FFF2" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">02 pcb_walkthrough (5.5s)</text>
+            <text x="350" y="76" fill="#92DFBA" font-family="ui-monospace,Consolas,monospace" font-size="10">Word-synced clauses · AMV3D + Callouts</text>
+
+            <!-- Scene 3: 8.5..11.5s -> x=719..926.8 -->
+            <rect x="722" y="46" width="203" height="36" rx="4" fill="#2F2617" stroke="#F4C26B" stroke-width="1.3"/>
+            <text x="732" y="62" fill="#FFF4DE" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">03 broll_demo (3.0s)</text>
+            <text x="732" y="76" fill="#E6C384" font-family="ui-monospace,Consolas,monospace" font-size="10">Spoken · sub: "" (clean frame)</text>
+
+            <!-- Scene 4: 11.5..14.0s -> x=927..1100 -->
+            <rect x="929" y="46" width="169" height="36" rx="4" fill="#1E2836" stroke="#9BB5CE" stroke-width="1.3"/>
+            <text x="939" y="62" fill="#F0F5FA" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">04 verdict (2.5s)</text>
+            <text x="939" y="76" fill="#A8BACD" font-family="ui-monospace,Consolas,monospace" font-size="10">Caption beat · tts: ""</text>
+
+            <!-- T1 Caption Blocks -->
+            <rect x="342" y="99" width="182" height="26" rx="3" fill="#3B311B" stroke="#F4C26B"/>
+            <text x="350" y="116" fill="#FFE6A8" font-family="ui-monospace,Consolas,monospace" font-size="10.5">c0: "Zero *template* chrome"</text>
+            <rect x="528" y="99" width="188" height="26" rx="3" fill="#3B311B" stroke="#F4C26B"/>
+            <text x="536" y="116" fill="#FFE6A8" font-family="ui-monospace,Consolas,monospace" font-size="10.5">c1: "Exact *50 ohm* routing"</text>
+            <rect x="931" y="99" width="165" height="26" rx="3" fill="#2A3442" stroke="#9BB5CE"/>
+            <text x="939" y="116" fill="#E3EDF7" font-family="ui-monospace,Consolas,monospace" font-size="10.5">c0: "Open Director *v2.1*"</text>
+
+            <!-- A1 Voice Waveforms (active 3.2..8.3s and 8.7..11.2s) -->
+            <rect x="352" y="143" width="352" height="30" rx="3" fill="rgba(63,211,148,0.16)" stroke="#3FD394"/>
+            <path d="M358 158 L368 148 L376 167 L386 146 L396 168 L406 151 L416 164 L426 147 L436 168 L446 154 L456 162 L468 158 L480 158 L492 147 L502 168 L514 146 L526 169 L538 149 L552 166 L566 148 L580 167 L594 149 L608 166 L622 147 L636 168 L650 151 L666 164 L682 153 L698 158" fill="none" stroke="#3FD394" stroke-width="1.8"/>
+            <rect x="733" y="143" width="174" height="30" rx="3" fill="rgba(63,211,148,0.16)" stroke="#3FD394"/>
+            <path d="M740 158 L752 149 L764 167 L776 148 L788 166 L802 149 L816 168 L830 147 L844 166 L858 150 L872 165 L886 152 L900 158" fill="none" stroke="#3FD394" stroke-width="1.8"/>
+
+            <!-- A2 BGM + RMS Sidechain Ducking Curve -->
+            <path d="M 132 195 L 346 195 C 354 195, 356 218, 366 218 L 696 218 C 708 218, 712 204, 720 204 C 728 204, 730 218, 740 218 L 898 218 C 912 218, 922 195, 938 195 L 1098 195 L 1098 225 L 132 225 Z" fill="rgba(227,155,75,0.20)"/>
+            <path d="M 132 195 L 346 195 C 354 195, 356 218, 366 218 L 696 218 C 708 218, 712 204, 720 204 C 728 204, 730 218, 740 218 L 898 218 C 912 218, 922 195, 938 195 L 1098 195" fill="none" stroke="#E39B4B" stroke-width="2.2"/>
+            <text x="144" y="214" fill="#F0C086" font-family="ui-monospace,Consolas,monospace" font-size="10">0.0 dB bed</text>
+            <text x="480" y="212" fill="#F0C086" font-family="ui-monospace,Consolas,monospace" font-size="10">-8.0 dB RMS DUCK</text>
+            <text x="970" y="214" fill="#F0C086" font-family="ui-monospace,Consolas,monospace" font-size="10">0.0 dB swell</text>
+
+            <!-- A3 Stereo SFX Cues -->
+            <rect x="139" y="241" width="72" height="22" rx="3" fill="#233447" stroke="#58D8FF"/>
+            <text x="146" y="255" fill="#D5EEFA" font-family="ui-monospace,Consolas,monospace" font-size="9.5">boom L-0.4</text>
+            <rect x="340" y="241" width="66" height="22" rx="3" fill="#233447" stroke="#58D8FF"/>
+            <text x="347" y="255" fill="#D5EEFA" font-family="ui-monospace,Consolas,monospace" font-size="9.5">cut C0.0</text>
+            <rect x="722" y="241" width="74" height="22" rx="3" fill="#233447" stroke="#58D8FF"/>
+            <text x="728" y="255" fill="#D5EEFA" font-family="ui-monospace,Consolas,monospace" font-size="9.5">whoosh R+0.7</text>
+            <rect x="932" y="241" width="72" height="22" rx="3" fill="#233447" stroke="#58D8FF"/>
+            <text x="939" y="255" fill="#D5EEFA" font-family="ui-monospace,Consolas,monospace" font-size="9.5">ready C0.0</text>
+
+            <!-- Interactive Playhead -->
+            <g id="tl-playhead" transform="translate(268, 0)">
+              <polygon points="-6,10 6,10 0,20" fill="#FF6B6B"/>
+              <line x1="0" y1="20" x2="0" y2="270" stroke="#FF6B6B" stroke-width="2"/>
+            </g>
+          </svg>
+
+          <div class="scrubber-bar">
+            <label for="tl-scrubber">PLAYHEAD SCRUB</label>
+            <input id="tl-scrubber" type="range" min="0" max="14" step="0.05" value="2.00" aria-label="Timeline playhead position in seconds">
+            <span class="mono num" id="tl-readout" style="color:#F4C26B; font-size:12.5px; min-width:96px; text-align:right;">02.00s / 14.00s</span>
+          </div>
+
+          <div class="telem-row">
+            <div class="telem-cell"><div class="telem-k">scene.key</div><div class="telem-v cyan" id="tm-scene">opening</div></div>
+            <div class="telem-cell"><div class="telem-k">t (local)</div><div class="telem-v" id="tm-t">0.667</div></div>
+            <div class="telem-cell"><div class="telem-k">timeSec</div><div class="telem-v" id="tm-tsec">2.00s</div></div>
+            <div class="telem-cell"><div class="telem-k">globalFrame</div><div class="telem-v" id="tm-frame">60 / 420</div></div>
+            <div class="telem-cell"><div class="telem-k">caption</div><div class="telem-v gold" id="tm-sub">(silent)</div></div>
+            <div class="telem-cell"><div class="telem-k">bgm.ducking</div><div class="telem-v accent" id="tm-duck">0.0 dB</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03. AUDIO MASTERING & RMS DUCKING -->
+  <section class="section" id="audio">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">03 / AUDIO MASTERING &amp; REAL RMS SIDECHAIN DUCKING</div>
+        <h2 class="sec-title">Zero External DAW Scripts — Broadcast-Clean Mixing Built Into Python + NumPy</h2>
+        <p class="sec-desc">
+          Toggle ducking presets below to inspect how the 48&nbsp;kHz RMS envelope follower shapes the BGM stem around active dialogue while keeping stereo SFX punchy and passing through a transparent knee limiter.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="stage-frame">
+          <div class="stage-bar">
+            <span class="stage-title">48 kHz SIDECHAIN ENVELOPE &amp; SIGNAL CHAIN</span>
+            <div class="tab-group" id="duck-presets">
+              <button class="tab-btn active" data-depth="-8" data-att="15" data-rel="280" type="button">Balanced (-8 dB)</button>
+              <button class="tab-btn" data-depth="-12" data-att="10" data-rel="200" type="button">Dialogue (-12 dB)</button>
+              <button class="tab-btn" data-depth="-4" data-att="25" data-rel="360" type="button">Music Forward (-4 dB)</button>
+              <button class="tab-btn" data-depth="0" data-att="15" data-rel="280" type="button">Bypass (0 dB)</button>
+            </div>
+          </div>
+          <div class="stage-body">
+            <svg viewBox="0 0 680 250" width="100%" role="img" aria-label="RMS Sidechain Ducking Signal Graph">
+              <!-- Signal routing blocks -->
+              <rect x="14" y="14" width="142" height="46" rx="5" fill="#17242E" stroke="#3FD394"/>
+              <text x="85" y="34" text-anchor="middle" fill="#3FD394" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">VOICE STEM</text>
+              <text x="85" y="50" text-anchor="middle" fill="#B5C7D8" font-family="ui-monospace,Consolas,monospace" font-size="9.5">Edge / Voicebox / WAV</text>
+
+              <line x1="156" y1="37" x2="188" y2="37" stroke="#3FD394" stroke-width="1.8"/>
+
+              <rect x="190" y="14" width="154" height="46" rx="5" fill="#1D222B" stroke="#F4C26B"/>
+              <text x="267" y="34" text-anchor="middle" fill="#F4C26B" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">RMS SIDECHAIN</text>
+              <text id="duck-params-txt" x="267" y="50" text-anchor="middle" fill="#D9C7A6" font-family="ui-monospace,Consolas,monospace" font-size="9.5">depth -8dB · 15/280ms</text>
+
+              <line x1="344" y1="37" x2="376" y2="37" stroke="#F4C26B" stroke-width="1.8"/>
+
+              <rect x="378" y="14" width="142" height="46" rx="5" fill="#17242E" stroke="#58D8FF"/>
+              <text x="449" y="34" text-anchor="middle" fill="#58D8FF" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">BGM + POCKET EQ</text>
+              <text x="449" y="50" text-anchor="middle" fill="#B5C7D8" font-family="ui-monospace,Consolas,monospace" font-size="9.5">-4.5dB @ 1650Hz + SFX</text>
+
+              <line x1="520" y1="37" x2="546" y2="37" stroke="#58D8FF" stroke-width="1.8"/>
+
+              <rect x="548" y="14" width="118" height="46" rx="5" fill="#122820" stroke="#3FD394"/>
+              <text x="607" y="34" text-anchor="middle" fill="#3FD394" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">LIMITER</text>
+              <text x="607" y="50" text-anchor="middle" fill="#C7F5DF" font-family="ui-monospace,Consolas,monospace" font-size="9.5">knee 0.88 / 0.95</text>
+
+              <!-- Envelope Plot Area -->
+              <rect x="14" y="76" width="652" height="158" rx="6" fill="#0D1218" stroke="#25303C"/>
+              <!-- Grid lines -->
+              <line x1="66" y1="100" x2="648" y2="100" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4"/>
+              <line x1="66" y1="142" x2="648" y2="142" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4"/>
+              <line x1="66" y1="184" x2="648" y2="184" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4"/>
+              <line x1="66" y1="214" x2="648" y2="214" stroke="rgba(255,255,255,0.12)"/>
+
+              <g fill="#7F8E9D" font-family="ui-monospace,Consolas,monospace" font-size="10" text-anchor="end">
+                <text x="58" y="104">0 dB</text>
+                <text x="58" y="146">-6 dB</text>
+                <text x="58" y="188">-12 dB</text>
+              </g>
+
+              <!-- Speech active regions -->
+              <rect x="150" y="84" width="190" height="130" fill="rgba(63,211,148,0.10)"/>
+              <rect x="425" y="84" width="135" height="130" fill="rgba(63,211,148,0.10)"/>
+              <text x="245" y="96" text-anchor="middle" fill="#3FD394" font-family="ui-monospace,Consolas,monospace" font-size="9.5">SPEECH BURST 1</text>
+              <text x="492" y="96" text-anchor="middle" fill="#3FD394" font-family="ui-monospace,Consolas,monospace" font-size="9.5">SPEECH BURST 2</text>
+
+              <!-- Dynamic Ducking Curve -->
+              <path id="duck-fill" d="" fill="rgba(244,194,107,0.16)"/>
+              <path id="duck-stroke" d="" fill="none" stroke="#F4C26B" stroke-width="2.6" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="stage-foot">
+            <span>Run <code>amv soundtrack --manifest film/manifest.json --out-dir listen</code> to audition mix + dry voice before rendering video.</span>
+            <span class="mono" id="duck-foot-val">-8.0 dB · linear gain 0.398</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px; font-size:16px; color:var(--ink);">Declarative Audio Manifest Controls</h3>
+          <ul class="spec-list">
+            <li class="spec-item">
+              <strong>Real RMS Sidechain (<code>bgm.ducking</code>)</strong>
+              <span>Configurable <code>depth_db</code>, <code>attack_ms</code>, <code>release_ms</code>, and <code>threshold_db</code> computed directly from the 48&nbsp;kHz voice master.</span>
+            </li>
+            <li class="spec-item">
+              <strong>Stereo-Panned SFX Bus (<code>manifest.sfx</code>)</strong>
+              <span>Drop any local <code>.wav</code>/<code>.mp3</code> or built-in accent (<code>step</code>, <code>cut</code>, <code>keys</code>, <code>confirm</code>, <code>ready</code>) pinned to <code>scene</code>, <code>clause</code>, or <code>at_sec</code> with <code>pan: -1..1</code>.</span>
+            </li>
+            <li class="spec-item">
+              <strong>Pluggable TTS &amp; Zero-Fade Default</strong>
+              <span>Switch seamlessly between Microsoft Edge neural voices, local OpenAI-compatible <strong>Voicebox</strong> (<code>--tts-mode auto</code>), existing studio recordings, or offline <code>silent</code> timing.</span>
+            </li>
+            <li class="spec-item">
+              <strong>Three Mastering Limiters (<code>audio.limiter</code>)</strong>
+              <span><code>transparent</code> (untouched below 0.88 knee), <code>soft_clip</code>, or <code>none</code>, plus optional <code>--voice-only-out</code> clean dry-stem export.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04. 3D WEBGL2 STAGE -->
+  <section class="section" id="stage3d">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">04 / 3D WEBGL2 STAGE &amp; BLENDER STUDIO BRIDGE</div>
+        <h2 class="sec-title">Zero-Dependency <code>AMV3D</code> Engine + 3D-to-2D Projected Callouts</h2>
+        <p class="sec-desc">
+          Build procedural meshes or load <code>.obj</code> models directly onto <code>#gl-canvas</code>, project exact 3D world coordinates onto 2D Canvas labels with <code>AMV3D.project()</code>, or invoke <code>amv render-3d</code> for Blender Cycles/EEVEE PBR turntables.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="stage-frame">
+          <div class="stage-bar">
+            <span class="stage-title">LIVE INTERACTIVE 3D PROJECTION PREVIEW (ZERO-CDN CANVAS)</span>
+            <div class="tab-group">
+              <button class="tab-btn active" id="btn-spin" type="button">Auto-Orbit: ON</button>
+              <button class="tab-btn active" id="btn-proj" type="button">AMV3D.project() Labels: ON</button>
+            </div>
+          </div>
+          <div class="stage-body">
+            <canvas id="amv3d-canvas" width="760" height="340"></canvas>
+            <div class="scrubber-bar">
+              <label for="yaw-slider">ORBIT YAW</label>
+              <input id="yaw-slider" type="range" min="0" max="360" step="1" value="38" aria-label="3D Turntable Yaw Angle">
+              <span class="mono num" id="yaw-readout" style="color:#58D8FF; min-width:94px; text-align:right;">038° · 38mm</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px; font-size:16px; color:var(--ink);"><code>AMV3D</code> &amp; <code>render-3d</code> Primitives</h3>
+          <ul class="spec-list">
+            <li class="spec-item">
+              <strong>Procedural Mesh Builder (<code>new AMV3D.Mesh()</code>)</strong>
+              <span><code>quad</code>, <code>box</code>, <code>disc</code>, <code>sphere</code>, <code>tube</code>, <code>ring</code>, <code>grid</code>, and <code>obj</code> parser with roughness/metallic/emission materials.</span>
+            </li>
+            <li class="spec-item">
+              <strong>Exact 3D→2D Ruler (<code>AMV3D.project()</code>)</strong>
+              <span>Returns <code>{ x, y, depth, visible }</code> in pixel space so 2D Canvas elbow callouts lock onto spinning 3D chips, pins, and enclosures with zero drift.</span>
+            </li>
+            <li class="spec-item">
+              <strong>Transparent Stage Compositing</strong>
+              <span><code>AMV3D.stage(glCanvas, models, { vertex, fragment, alpha: true })</code> overlays custom GLSL shaders seamlessly over real video tracks or 2D layouts.</span>
+            </li>
+            <li class="spec-item">
+              <strong>Blender 3D Studio Bridge (<code>amv render-3d</code>)</strong>
+              <span>Automated 3-point studio lighting for <code>.glb/.obj/.stl/.step</code> (<code>pcb_dark_gold</code>, <code>brushed_metal</code>, <code>matte_product</code>) with <code>--fallback-webgl</code> when Blender is absent.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05. 26 RECIPES CATALOG -->
+  <section class="section" id="recipes">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">05 / EXPANDED CINEMA RECIPE CATALOG (v2.1.0)</div>
+        <h2 class="sec-title">26 Zero-Dependency Canvas 2D Shot Recipes With Typed Parameter Schemas</h2>
+        <p class="sec-desc">
+          Expanded from 16 to 26 high-craft presets covering technical explainers, hardware teardowns, PCB/3D showcases, kinetic typography, unified code diffs, benchmark charts, split-screen comparisons, and launch openers. Query via <code>amv recipes list|show|arc|categories</code> or MCP <code>amv_recipes</code>.
+        </p>
+      </div>
+
+      <div class="catalog-controls">
+        <div class="filter-pills" id="recipe-filters" role="group" aria-label="Filter recipes by category"></div>
+        <input class="search-input" id="recipe-search" type="search" placeholder="Filter by name, tag, or param..." aria-label="Search shot recipes">
+      </div>
+
+      <div class="recipe-grid" id="recipe-grid"></div>
+    </div>
+  </section>
+
+  <!-- 06. CLI & MCP QUICKSTART -->
+  <section class="section" id="quickstart">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-num">06 / CLI &amp; ZERO-DEPENDENCY STDIO MCP SERVER</div>
+        <h2 class="sec-title">Drop Into Any AI Coding Agent in One Command</h2>
+        <p class="sec-desc">
+          <code>amv mcp</code> implements JSON-RPC 2.0 over stdio using strictly the Python standard library — 12 curated Open Director tools in just <strong>8,088 bytes (7.90 KB)</strong> so agents keep maximum context budget for creative direction.
+        </p>
+      </div>
+
+      <div class="tab-group" style="margin-bottom:12px;" id="qs-tabs">
+        <button class="light-tab active" data-qs="cli" type="button">Open Director CLI</button>
+        <button class="light-tab" data-qs="mcp" type="button">MCP Server Config</button>
+        <button class="light-tab" data-qs="recipes" type="button">Recipes · Reverse · 3D</button>
+      </div>
+
+      <div class="code-box" style="margin-bottom:20px;">
+        <div class="code-head">
+          <span class="stage-title" id="qs-label">OPEN DIRECTOR v2.1 WORKFLOW</span>
+          <button class="copy-btn" id="qs-copy" type="button">Copy</button>
+        </div>
+        <pre class="code-pre" id="qs-code"></pre>
+      </div>
+
+      <div class="mcp-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:190px;">MCP Tool</th>
+              <th style="width:210px;">Required Parameters</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono"><strong>amv_doctor</strong></td><td class="mono">—</td><td>Probe Python, FFmpeg, Edge/Chrome, CJK fonts, Voicebox, Blender, 26 recipes &amp; MCP schema size.</td></tr>
+            <tr><td class="mono"><strong>amv_spec</strong></td><td class="mono">—</td><td>Return Open Director v2.1 contract (or opt-in <code>mode</code>, <code>blank</code>, <code>legacy_amvkit</code>).</td></tr>
+            <tr><td class="mono"><strong>amv_author</strong></td><td class="mono">dir, title</td><td>Scaffold zero-template Open Director workspace (<code>profile="open"</code> default) or opt-in profile.</td></tr>
+            <tr><td class="mono"><strong>amv_timeline</strong></td><td class="mono">manifest</td><td>Resolve exact hybrid frame windows, durations, and cut timestamps without launching Chromium.</td></tr>
+            <tr><td class="mono"><strong>amv_probe</strong></td><td class="mono">manifest, out</td><td>Render targeted keyframes by <code>frames</code>, <code>scene</code>+<code>samples</code>, or film timestamps <code>at</code>.</td></tr>
+            <tr><td class="mono"><strong>amv_soundtrack</strong></td><td class="mono">manifest, out_dir</td><td>Build <code>mix.wav</code>, <code>voice.wav</code>, <code>captions.srt</code>, and <code>timeline.json</code> with RMS ducking &amp; SFX.</td></tr>
+            <tr><td class="mono"><strong>amv_audit</strong></td><td class="mono">manifest | html | video</td><td>Tiered HTML anti-slop, headless clip-aware layout/motion/cinema gates, and MP4 stream/AV-sync audit.</td></tr>
+            <tr><td class="mono"><strong>amv_render</strong></td><td class="mono">manifest, out</td><td>Render full film or single-scene slice (<code>scene</code>) to 1080p H.264/AAC MP4 + optional dry stem.</td></tr>
+            <tr><td class="mono"><strong>amv_recipes</strong></td><td class="mono">—</td><td>Query 26 Canvas 2D shot recipes, typed parameter schemas, categories, and 4-stage promo arc.</td></tr>
+            <tr><td class="mono"><strong>amv_reverse_plan</strong></td><td class="mono">video, out</td><td>Decompose a reference MP4 (FFmpeg + NumPy) into shot cuts, provenance &amp; editable <code>manifest.json</code>.</td></tr>
+            <tr><td class="mono"><strong>amv_styleframes</strong></td><td class="mono">manifest, out</td><td>Render high-resolution art-direction styleframes contact grid across all scenes.</td></tr>
+            <tr><td class="mono"><strong>amv_render_3d</strong></td><td class="mono">model, out</td><td>Render 3D CAD/GLB/OBJ/STL studio turntable via Blender or WebGL2 fallback (<code>dry_run</code> supported).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container footer-inner">
+    <div>
+      <strong>agent-motion-video v2.1.0</strong> · MIT License · Offline Zero-CDN GitHub Pages Showcase
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/linxi27667/agent-motion-video" target="_blank" rel="noopener">Repository</a>
+      <a href="https://github.com/linxi27667/agent-motion-video/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/linxi27667/agent-motion-video/blob/main/docs/AGENT_DIRECTOR_CHARTER.md" target="_blank" rel="noopener">Director Charter</a>
+      <a href="https://github.com/linxi27667/agent-motion-video/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">Third-Party Notices</a>
+      <a href="https://github.com/linxi27667/agent-motion-video/issues" target="_blank" rel="noopener">Issues</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+
+  // 1. Showcase Image Switcher
+  const shots = {
+    real: {
+      src: "showcase-v6-real.jpg",
+      meta: "1080p30 · PNG PIPE · 102 SRT CUES",
+      caption: "Six keyframes extracted directly from a published 3m10s hardware schematic tutorial compiled with zero screen recording.",
+    },
+    sample: {
+      src: "showcase-tutorial.jpg",
+      meta: "5-ACT BUILT-IN SAMPLE · ZERO EXTERNAL ASSETS",
+      caption: "Built-in 5-act Codex-style flagship tutorial sample combining custom Canvas 2D shots and declarative SVG zoom callouts.",
+    },
+  };
+  document.getElementById("showcase-tabs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-shot]");
+    if (!btn) return;
+    const key = btn.dataset.shot;
+    const cfg = shots[key];
+    if (!cfg) return;
+    document.querySelectorAll("#showcase-tabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    document.getElementById("showcase-img").src = cfg.src;
+    document.getElementById("showcase-meta").textContent = cfg.meta;
+    document.getElementById("showcase-caption").textContent = cfg.caption;
+  });
+
+  // 2. Hybrid Timeline Interactive Scrubber
+  const ruler = document.getElementById("tl-ruler");
+  for (let s = 0; s <= 14; s += 2) {
+    const x = 130 + (s / 14) * 970;
+    const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    txt.setAttribute("x", String(x + (s === 14 ? -28 : 4)));
+    txt.setAttribute("y", "26");
+    txt.textContent = `${s.toFixed(1)}s`;
+    ruler.appendChild(txt);
+  }
+  const tlScenes = [
+    { key: "opening", start: 0.0, end: 3.0, badge: "SCENE 01 · VISUAL-ONLY OPENER", sub: "(silent visual)", speech: false },
+    { key: "pcb_walkthrough", start: 3.0, end: 8.5, badge: "SCENE 02 · WORD-SYNCED CLAUSES", sub: "c0/c1 *highlight*", speech: true },
+    { key: "broll_demo", start: 8.5, end: 11.5, badge: "SCENE 03 · SPOKEN / NO SUBTITLE", sub: 'sub: "" (hidden)', speech: true },
+    { key: "verdict", start: 11.5, end: 14.0, badge: "SCENE 04 · CAPTION-ONLY BEAT", sub: "Open Director *v2.1*", speech: false },
+  ];
+  const scrubber = document.getElementById("tl-scrubber");
+  function updateTimeline(sec) {
+    const x = 130 + (sec / 14) * 970;
+    document.getElementById("tl-playhead").setAttribute("transform", `translate(${x.toFixed(1)}, 0)`);
+    document.getElementById("tl-readout").textContent = `${sec.toFixed(2).padStart(5, "0")}s / 14.00s`;
+    const sc = tlScenes.find((s) => sec >= s.start && sec < s.end) || tlScenes[tlScenes.length - 1];
+    const localSec = Math.max(0, sec - sc.start);
+    const localT = Math.min(1, localSec / Math.max(0.001, sc.end - sc.start));
+    const duckActive = (sec >= 3.2 && sec <= 8.3) || (sec >= 8.7 && sec <= 11.2);
+    document.getElementById("tl-mode-badge").textContent = sc.badge;
+    document.getElementById("tm-scene").textContent = sc.key;
+    document.getElementById("tm-t").textContent = localT.toFixed(3);
+    document.getElementById("tm-tsec").textContent = `${localSec.toFixed(2)}s`;
+    document.getElementById("tm-frame").textContent = `${Math.round(sec * 30)} / 420`;
+    document.getElementById("tm-sub").textContent = sc.sub;
+    document.getElementById("tm-duck").textContent = duckActive ? "-8.0 dB" : "0.0 dB";
+  }
+  scrubber.addEventListener("input", () => updateTimeline(parseFloat(scrubber.value)));
+  updateTimeline(parseFloat(scrubber.value));
+
+  // 3. RMS Sidechain Ducking Curve Visualizer
+  function drawDuckCurve(depthDb, attMs, relMs) {
+    const y0 = 100;
+    const yDip = y0 + (Math.abs(depthDb) / 12) * 84;
+    const attPx = Math.max(4, Math.min(26, attMs * 0.6));
+    const relPx = Math.max(12, Math.min(54, relMs * 0.14));
+    const pts = [
+      [66, y0],
+      [150, y0],
+      [150 + attPx, yDip],
+      [340, yDip],
+      [340 + relPx, y0],
+      [425, y0],
+      [425 + attPx, yDip],
+      [560, yDip],
+      [Math.min(646, 560 + relPx), y0],
+      [648, y0],
+    ];
+    const lineD = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+    const fillD = `${lineD} L 648 214 L 66 214 Z`;
+    document.getElementById("duck-stroke").setAttribute("d", lineD);
+    document.getElementById("duck-fill").setAttribute("d", fillD);
+    document.getElementById("duck-params-txt").textContent = `depth ${depthDb}dB · ${attMs}/${relMs}ms`;
+    const lin = Math.pow(10, depthDb / 20).toFixed(3);
+    document.getElementById("duck-foot-val").textContent = `${depthDb.toFixed(1)} dB · linear gain ${lin}`;
+  }
+  document.getElementById("duck-presets").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-depth]");
+    if (!btn) return;
+    document.querySelectorAll("#duck-presets .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    drawDuckCurve(Number(btn.dataset.depth), Number(btn.dataset.att), Number(btn.dataset.rel));
+  });
+  drawDuckCurve(-8, 15, 280);
+
+  // 4. Live Interactive 3D Projection Stage (Pure Canvas 2D Projection Math)
+  const cv3d = document.getElementById("amv3d-canvas");
+  const ctx3d = cv3d.getContext("2d");
+  const yawSlider = document.getElementById("yaw-slider");
+  const yawReadout = document.getElementById("yaw-readout");
+  let autoSpin = true;
+  let showProj = true;
+  let yawDeg = 38;
+
+  document.getElementById("btn-spin").addEventListener("click", (ev) => {
+    autoSpin = !autoSpin;
+    ev.currentTarget.classList.toggle("active", autoSpin);
+    ev.currentTarget.textContent = `Auto-Orbit: ${autoSpin ? "ON" : "OFF"}`;
+  });
+  document.getElementById("btn-proj").addEventListener("click", (ev) => {
+    showProj = !showProj;
+    ev.currentTarget.classList.toggle("active", showProj);
+    ev.currentTarget.textContent = `AMV3D.project() Labels: ${showProj ? "ON" : "OFF"}`;
+  });
+  yawSlider.addEventListener("input", () => {
+    autoSpin = false;
+    const b = document.getElementById("btn-spin");
+    b.classList.remove("active");
+    b.textContent = "Auto-Orbit: OFF";
+    yawDeg = Number(yawSlider.value);
+    render3D();
+  });
+
+  function render3D() {
+    const w = cv3d.width;
+    const h = cv3d.height;
+    const cx = w * 0.5;
+    const cy = h * 0.56;
+    const rad = (yawDeg * Math.PI) / 180;
+    const cosY = Math.cos(rad);
+    const sinY = Math.sin(rad);
+
+    ctx3d.clearRect(0, 0, w, h);
+    ctx3d.fillStyle = "#0B1016";
+    ctx3d.fillRect(0, 0, w, h);
+
+    // Azimuth ring
+    ctx3d.strokeStyle = "rgba(216,174,82,0.34)";
+    ctx3d.lineWidth = 1.6;
+    ctx3d.beginPath();
+    ctx3d.ellipse(cx, cy + 54, 210, 62, 0, 0, Math.PI * 2);
+    ctx3d.stroke();
+
+    const project = ([x, y, z]) => {
+      const xr = x * cosY - z * sinY;
+      const zr = x * sinY + z * cosY;
+      const persp = 4.6 / (4.6 - zr * 0.55);
+      return [cx + xr * 112 * persp, cy - y * 105 * persp + zr * 38 * persp, zr];
+    };
+
+    const drawBox = (cx0, cy0, cz0, sx, sy, sz, topCol, sideCol, edgeCol) => {
+      const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+      const raw = [
+        [cx0 - hx, cy0 - hy, cz0 - hz], [cx0 + hx, cy0 - hy, cz0 - hz],
+        [cx0 + hx, cy0 - hy, cz0 + hz], [cx0 - hx, cy0 - hy, cz0 + hz],
+        [cx0 - hx, cy0 + hy, cz0 - hz], [cx0 + hx, cy0 + hy, cz0 - hz],
+        [cx0 + hx, cy0 + hy, cz0 + hz], [cx0 - hx, cy0 + hy, cz0 + hz],
+      ];
+      const pts = raw.map(project);
+      const faces = [
+        { idx: [0, 1, 5, 4], col: sideCol },
+        { idx: [1, 2, 6, 5], col: sideCol },
+        { idx: [2, 3, 7, 6], col: sideCol },
+        { idx: [3, 0, 4, 7], col: sideCol },
+        { idx: [4, 5, 6, 7], col: topCol },
+      ].map((f) => ({
+        ...f,
+        z: f.idx.reduce((a, k) => a + pts[k][2], 0) / 4,
+      }));
+      faces.sort((a, b) => a.z - b.z);
+      for (const f of faces) {
+        ctx3d.beginPath();
+        f.idx.forEach((vi, i) => (i === 0 ? ctx3d.moveTo(pts[vi][0], pts[vi][1]) : ctx3d.lineTo(pts[vi][0], pts[vi][1])));
+        ctx3d.closePath();
+        ctx3d.fillStyle = f.col;
+        ctx3d.fill();
+        ctx3d.strokeStyle = edgeCol;
+        ctx3d.lineWidth = 1.4;
+        ctx3d.stroke();
+      }
+    };
+
+    // 4-Layer PCB slab + MCU + Inductor + USB-C port
+    drawBox(0, 0.0, 0, 2.35, 0.14, 1.55, "#154635", "#0E2D22", "#D8AE52");
+    drawBox(0, 0.16, 0, 0.72, 0.18, 0.72, "#242B35", "#171D25", "#58D8FF");
+    drawBox(-0.74, 0.18, -0.30, 0.42, 0.22, 0.42, "#353E49", "#1E252D", "#C8A45D");
+    drawBox(0.92, 0.16, 0.0, 0.46, 0.20, 0.56, "#697787", "#3A4450", "#D9E2EC");
+
+    if (showProj) {
+      const anchors = [
+        { pt: [0, 0.28, 0], label: "STM32H7 QFN · Mesh.box", dx: -175, dy: -96, col: "#58D8FF" },
+        { pt: [0.92, 0.24, 0], label: "USB-C 90R DIFF · project()", dx: 124, dy: -64, col: "#F4C26B" },
+        { pt: [-0.74, 0.26, -0.3], label: "24V BUCK COIL · ENIG", dx: -255, dy: 74, col: "#3FD394" },
+      ];
+      ctx3d.font = '600 11.5px ui-monospace, Consolas, monospace';
+      for (const a of anchors) {
+        const [px, py] = project(a.pt);
+        const lx = Math.max(16, Math.min(w - 210, px + a.dx));
+        const ly = Math.max(24, Math.min(h - 20, py + a.dy));
+        ctx3d.strokeStyle = a.col;
+        ctx3d.lineWidth = 1.4;
+        ctx3d.beginPath();
+        ctx3d.moveTo(px, py);
+        ctx3d.lineTo(lx + (a.dx < 0 ? 155 : 0), ly);
+        ctx3d.stroke();
+        ctx3d.fillStyle = a.col;
+        ctx3d.beginPath();
+        ctx3d.arc(px, py, 3.6, 0, Math.PI * 2);
+        ctx3d.fill();
+        ctx3d.fillStyle = "rgba(15,21,29,0.88)";
+        ctx3d.fillRect(lx - 4, ly - 12, 186, 20);
+        ctx3d.strokeRect(lx - 4, ly - 12, 186, 20);
+        ctx3d.fillStyle = "#EDF3F8";
+        ctx3d.fillText(a.label, lx + 2, ly + 2);
+      }
+    }
+    yawReadout.textContent = `${String(Math.round(yawDeg) % 360).padStart(3, "0")}° · 38mm`;
+    yawSlider.value = String(Math.round(yawDeg) % 360);
+  }
+  function tick3D() {
+    if (autoSpin) {
+      yawDeg = (yawDeg + 0.45) % 360;
+      render3D();
+    }
+    requestAnimationFrame(tick3D);
+  }
+  render3D();
+  requestAnimationFrame(tick3D);
+
+  // 5. 26-Recipe Interactive Catalog
+  const RECIPES = [
+    { name: "launch_monolith_opener", cat: "opening", sec: 3.6, energy: "medium-high", isNew: true, desc: "Keynote dark monolith reveal parting along a precision light slit into oversized title and release pill.", tags: ["opener", "launch", "hero", "cinematic"], params: ["title", "subtitle", "eyebrow"] },
+    { name: "letterspace_materialize", cat: "opening", sec: 3.2, energy: "low", isNew: false, desc: "Synchronized wide-tracked wordmark stroke crystallization with architectural baseline rule.", tags: ["brand", "title", "outro", "launch"], params: ["title", "subtitle", "bg2"] },
+    { name: "kinetic_word_slam", cat: "typography", sec: 3.0, energy: "high", isNew: true, desc: "Beat-locked kinetic typography word slam with spring scale lock and accent highlight pill.", tags: ["kinetic", "typography", "opener", "launch"], params: ["items", "accentIndex", "eyebrow"] },
+    { name: "paper_title_card", cat: "typography", sec: 1.8, energy: "low", isNew: false, desc: "Letterpress breathing chapter card (1.28->1 stamp, one italic accent word, rule wipe).", tags: ["chapter", "breather", "tutorial", "launch"], params: ["title", "accentWordIndex", "bg"] },
+    { name: "marker_underline_title", cat: "typography", sec: 2.4, energy: "low", isNew: false, desc: "Tapered hand-marker underline draws briskly left-to-right after headline settles.", tags: ["headline", "emphasis", "tutorial"], params: ["title", "accent"] },
+    { name: "hardware_teardown_callout", cat: "hardware", sec: 5.2, energy: "medium", isNew: true, desc: "Isometric multi-layer hardware stack smoothly exploding along Z-axis with elbow spec callouts.", tags: ["hardware", "teardown", "exploded", "explainer"], params: ["items", "explodeSpread"] },
+    { name: "pcb_trace_signal_flow", cat: "hardware", sec: 4.8, energy: "medium-high", isNew: true, desc: "Dark solder-mask PCB stage with ENIG gold QFN pads, via rings, and animated signal buses.", tags: ["pcb", "hardware", "3d", "signal", "tutorial"], params: ["chipLabel", "items", "boardSpec"] },
+    { name: "turntable_3d_pedestal", cat: "hardware", sec: 5.0, energy: "medium", isNew: true, desc: "Rotating isometric 3D turntable pedestal with azimuth degree ring, focal reticle, and lens HUD.", tags: ["3d", "pcb", "showcase", "hardware", "launch"], params: ["title", "lensSpec", "turns"] },
+    { name: "code_diff_walkthrough", cat: "explainer", sec: 5.0, energy: "medium", isNew: true, desc: "Editorial unified code diff with struck removals, sliding emerald additions, and cursor rail.", tags: ["code", "diff", "explainer", "tutorial", "dev"], params: ["fileName", "items"] },
+    { name: "architecture_node_graph", cat: "explainer", sec: 5.0, energy: "medium", isNew: true, desc: "Staggered system pipeline graph with animated data packets and active-stage telemetry.", tags: ["architecture", "diagram", "system", "explainer"], params: ["items", "eyebrow"] },
+    { name: "terminal_command_cascade", cat: "explainer", sec: 4.4, energy: "medium", isNew: true, desc: "Studio terminal typing a CLI/MCP command and streaming structured [PASS] checks progressively.", tags: ["cli", "terminal", "code", "explainer", "mcp"], params: ["command", "items"] },
+    { name: "split_screen_verdict", cat: "comparison", sec: 4.6, energy: "medium-high", isNew: true, desc: "Crisp side-by-side split-screen comparison with flaw strikes, win checkmarks, and verdict bar.", tags: ["split-screen", "before-after", "comparison", "launch"], params: ["leftTitle", "rightTitle", "leftItems", "rightItems", "verdict"] },
+    { name: "benchmark_bar_race", cat: "data", sec: 4.6, energy: "medium-high", isNew: true, desc: "Comparative horizontal benchmark bars with tabular-nums counters, baseline rule, and speedup badge.", tags: ["benchmark", "chart", "data", "launch", "explainer"], params: ["items", "baseline", "deltaBadge"] },
+    { name: "before_after_slider", cat: "data", sec: 4.5, energy: "medium", isNew: false, desc: "Fast whip overshoot then slow 5:1 inspection scrub comparing before and after images.", tags: ["comparison", "grade", "tutorial", "launch"], params: ["beforeImage", "afterImage", "beforeTitle"] },
+    { name: "oscilloscope_stream", cat: "data", sec: 4.6, energy: "medium-high", isNew: false, desc: "Live scrolling waveform stream with deterministic Gaussian spike alert and readout flip.", tags: ["realtime", "signal", "hardware", "tutorial"], params: ["danger"] },
+    { name: "axis_rescale_shock", cat: "data", sec: 4.8, energy: "high", isNew: false, desc: "Data series breaches ceiling rule before y-axis smoothly rescales to contain peak.", tags: ["growth", "chart", "launch"], params: ["values"] },
+    { name: "gauge_needle_selftest", cat: "data", sec: 4.2, energy: "medium-high", isNew: false, desc: "Staggered 270-degree ignition needle sweep settling with spring overshoot on real KPIs.", tags: ["kpi", "dashboard", "benchmark", "tutorial"], params: ["items"] },
+    { name: "crash_zoom_punch", cat: "camera", sec: 2.6, energy: "high", isNew: false, desc: "6-frame ease-in punch zoom with anticipation pull-back and rebound or impact shake.", tags: ["callout", "emphasis", "tutorial", "launch"], params: ["focusX", "focusY", "variant"] },
+    { name: "spotlight_hero_card", cat: "camera", sec: 3.8, energy: "medium", isNew: false, desc: "Slow hero push-in framed by a radial spotlight pool and hairline elevation shadow.", tags: ["hero", "product", "opening", "launch"], params: ["eyebrow", "image"] },
+    { name: "scanline_annotate_focus", cat: "effects", sec: 5.0, energy: "medium", isNew: false, desc: "Constant-velocity scanline triggers spring-converged corner brackets and typewriter tags.", tags: ["analysis", "ui", "diagram", "tutorial"], params: ["targets"] },
+    { name: "spotlight_sweep_reveal", cat: "effects", sec: 3.6, energy: "low-medium", isNew: false, desc: "Dark-stage linear probe-light reveal with luminous edge-hugging trace beam.", tags: ["dark", "reveal", "ui", "transition"], params: ["variant"] },
+    { name: "impact_hit_feedback", cat: "effects", sec: 3.4, energy: "high", isNew: false, desc: "Escalating combo slam counter with hit-stop timing and concentration rays.", tags: ["metrics", "combo", "launch"], params: ["items"] },
+    { name: "type_and_filter", cat: "interaction", sec: 4.2, energy: "medium", isNew: false, desc: "Search-bar typing -> staggered non-target collapse -> target glide + double click ripples.", tags: ["search", "demo", "ui", "tutorial"], params: ["title", "items", "targetIndex"] },
+    { name: "deck_deal_flyin", cat: "ui-entrance", sec: 4.8, energy: "high", isNew: false, desc: "Stacked pile crouch anticipation followed by hard-accelerating card deal into 3x3 grid.", tags: ["gallery", "batch", "launch"], params: ["items"] },
+    { name: "product_card_assemble", cat: "ui-entrance", sec: 5.5, energy: "medium", isNew: false, desc: "Progressive autofill cursor, skeleton fade, strike-through price downgrade, highlighter wipe.", tags: ["spec", "pricing", "product", "launch"], params: ["oldPrice", "newPrice", "cta"] },
+    { name: "circle_match_iris", cat: "transition", sec: 4.2, energy: "medium-high", isNew: false, desc: "Concentric anchor pulse expands into a ring-chart iris reveal locked to the same center.", tags: ["match-cut", "chart", "transition", "launch"], params: ["centerX", "centerY", "targetPercent"] },
+  ];
+
+  const categories = ["all", ...Array.from(new Set(RECIPES.map((r) => r.cat)))];
+  let activeCat = "all";
+  const filterWrap = document.getElementById("recipe-filters");
+  const gridWrap = document.getElementById("recipe-grid");
+  const searchInput = document.getElementById("recipe-search");
+
+  function renderFilterPills() {
+    filterWrap.innerHTML = "";
+    for (const cat of categories) {
+      const cnt = cat === "all" ? RECIPES.length : RECIPES.filter((r) => r.cat === cat).length;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `pill${cat === activeCat ? " active" : ""}`;
+      btn.textContent = `${cat} (${cnt})`;
+      btn.addEventListener("click", () => {
+        activeCat = cat;
+        renderFilterPills();
+        renderRecipes();
+      });
+      filterWrap.appendChild(btn);
+    }
+  }
+
+  function renderRecipes() {
+    const q = searchInput.value.trim().toLowerCase();
+    const matched = RECIPES.filter((r) => {
+      if (activeCat !== "all" && r.cat !== activeCat) return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.cat.toLowerCase().includes(q) ||
+        r.desc.toLowerCase().includes(q) ||
+        r.tags.some((t) => t.toLowerCase().includes(q)) ||
+        r.params.some((p) => p.toLowerCase().includes(q))
+      );
+    });
+    gridWrap.innerHTML = "";
+    for (const r of matched) {
+      const card = document.createElement("article");
+      card.className = "recipe-card";
+      card.innerHTML = `
+        <div class="recipe-top">
+          <div class="recipe-name">${r.name}</div>
+          <div class="badge-row">
+            ${r.isNew ? '<span class="new-badge">v2.1</span>' : ""}
+            <span class="cat-badge">${r.cat}</span>
+          </div>
+        </div>
+        <p class="recipe-desc">${r.desc}</p>
+        <div class="recipe-params">params: ${r.params.join(", ")}</div>
+        <div class="recipe-meta num">
+          <span>${r.sec.toFixed(1)}s · energy: ${r.energy}</span>
+          <span>#${r.tags.slice(0, 3).join(" #")}</span>
+        </div>`;
+      gridWrap.appendChild(card);
+    }
+    if (!matched.length) {
+      gridWrap.innerHTML = '<div class="card">No recipes matched your filter. Try clearing the search box.</div>';
+    }
+  }
+  searchInput.addEventListener("input", renderRecipes);
+  renderFilterPills();
+  renderRecipes();
+
+  // 6. CLI & MCP Quickstart Tabs
+  const qsData = {
+    cli: {
+      label: "OPEN DIRECTOR v2.1 WORKFLOW (ZERO-TEMPLATE)",
+      code: `uv sync --locked --dev
+uv run amv doctor
+uv run amv spec
+uv run amv author --dir film --title "Hardware Teardown"
+uv run amv timeline --manifest film/manifest.json --out film/timeline.json --tts-mode silent
+uv run amv probe --manifest film/manifest.json --scene opening --samples 4 --out film/probe.jpg
+uv run amv render --manifest film/manifest.json --scene opening --out film/opening.mp4 --tts-mode silent
+uv run amv soundtrack --manifest film/manifest.json --out-dir film/listen --tts-mode edge
+uv run amv audit --manifest film/manifest.json --check-layout --check-motion
+uv run amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png`,
+    },
+    mcp: {
+      label: "ZERO-DEPENDENCY STDIO MCP SERVER (CLAUDE / CURSOR / CODEX / ANTIGRAVITY)",
+      code: `# Inspect compact schema budget (12 tools · 8,088 B / 7.90 KB)
+uv run amv mcp --schema-stats
+
+# Add to your MCP client configuration (mcp.json / claude_desktop_config.json):
+{
+  "mcpServers": {
+    "agent-motion-video": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/agent-motion-video", "amv", "mcp"]
+    }
+  }
+}`,
+    },
+    recipes: {
+      label: "26 CINEMA RECIPES · REFERENCE REVERSE · BLENDER 3D BRIDGE",
+      code: `# Browse all 26 recipes, typed parameter schemas, and categories
+uv run amv recipes categories
+uv run amv recipes list --category hardware
+uv run amv recipes show pcb_trace_signal_flow
+uv run amv recipes arc --duration 60 --fps 30
+
+# Reverse-decompose a reference MP4 into an editable manifest + shots.js
+uv run amv reverse --video ref.mp4 --out ./remake/manifest.json --write-shots
+
+# Render a 3D PCB/CAD studio turntable clip (Blender or WebGL2 fallback)
+uv run amv render-3d --model board.glb --out ./film/orbit.mp4 --camera turntable --material pcb_dark_gold --fallback-webgl`,
+    },
+  };
+  let activeQs = "cli";
+  function renderQs() {
+    document.getElementById("qs-label").textContent = qsData[activeQs].label;
+    document.getElementById("qs-code").textContent = qsData[activeQs].code;
+  }
+  document.getElementById("qs-tabs").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-qs]");
+    if (!btn) return;
+    activeQs = btn.dataset.qs;
+    document.querySelectorAll("#qs-tabs .light-tab").forEach((b) => b.classList.toggle("active", b === btn));
+    renderQs();
+  });
+  document.getElementById("qs-copy").addEventListener("click", (ev) => {
+    const btn = ev.currentTarget;
+    navigator.clipboard?.writeText(qsData[activeQs].code).catch(() => {});
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+  });
+  renderQs();
+})();
+</script>
+</body>
+</html>

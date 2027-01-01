@@ -33,7 +33,7 @@ Modifications: Rewritten without OpenCV (`cv2`) to run solely on `imageio-ffmpeg
 - Source: `https://github.com/linxi27667/video-shotcraft` (upstream: Vincentwei1021)
 - License: Apache License, Version 2.0 (`http://www.apache.org/licenses/LICENSE-2.0`)
 - Adapted in: `src/agent_motion_video/recipes.py` and `src/agent_motion_video/assets/amv_recipes.js`
-  - 16 motion-choreography recipes (timing, easing, spring damping, causal sequencing, and composition notes) and the 4-stage `promo-energy-arc` pacing blueprint
+  - Original 16 motion-choreography recipes (timing, easing, spring damping, causal sequencing, and composition notes) and the 4-stage `promo-energy-arc` pacing blueprint (expanded in v2.1.0 with 10 additional original Open Director recipes to 26 total)
   - Re-implemented from scratch in zero-dependency HTML5 Canvas 2D (no Remotion runtime, third-party screenshots, audio assets, or brand marks copied)
 
 ---

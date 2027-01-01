@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.3.0"
+__version__ = "2.1.0"
 
 from .agent_spec import build_agent_authoring_spec
 from .audit import (
@@ -12,7 +12,13 @@ from .audit import (
     generate_contact_sheet,
     render_styleframes,
 )
-from .authoring import SUPPORTED_LAUNCH_LAYOUTS, SUPPORTED_LOOKS, SUPPORTED_PROFILES, scaffold_studio
+from .authoring import (
+    SUPPORTED_LAUNCH_LAYOUTS,
+    SUPPORTED_LOOKS,
+    SUPPORTED_PROFILES,
+    resolve_timeline_plan,
+    scaffold_studio,
+)
 from .beat_bgm import (
     DEFAULT_BAR_BEATS,
     DEFAULT_BEAT_OFFSET_SEC,
@@ -50,6 +56,21 @@ from .footage import (
     render_edl,
     trim_clip,
 )
+from .mcp_server import (
+    MCP_PROTOCOL_VERSION,
+    handle_rpc_request,
+    schema_size_bytes,
+    serve_stdio,
+)
+from .mcp_server import (
+    TOOLS as MCP_TOOLS,
+)
+from .mcp_server import (
+    dispatch_tool as dispatch_mcp_tool,
+)
+from .mcp_server import (
+    get_schema_stats as get_mcp_schema_stats,
+)
 from .narration import (
     DEFAULT_RATE,
     DEFAULT_SAMPLE_RATE,
@@ -65,7 +86,17 @@ from .narration import (
     synthesize_tts_mp3,
     tighten_pcm_pauses_s16le,
 )
-from .recipes import PROMO_ENERGY_ARC, SHOT_RECIPES, build_promo_arc_plan, get_recipe, list_recipes
+from .recipes import (
+    COMMON_RECIPE_PARAMS,
+    PROMO_ENERGY_ARC,
+    RECIPE_CATEGORIES,
+    SHOT_RECIPES,
+    RecipeParam,
+    build_promo_arc_plan,
+    get_recipe,
+    list_recipe_categories,
+    list_recipes,
+)
 from .reverse import analyze_video, build_manifest_skeleton, reverse_video_to_manifest
 from .templates import SUPPORTED_ASPECTS, SUPPORTED_PALETTES, SUPPORTED_THEMES, scaffold_project
 from .tts_provider import (
@@ -91,6 +122,7 @@ from .video_track import (
 __all__ = [
     "__version__",
     "AtomicClauseSpec",
+    "COMMON_RECIPE_PARAMS",
     "DEFAULT_BAR_BEATS",
     "DEFAULT_BEAT_OFFSET_SEC",
     "DEFAULT_BEAT_SEC",
@@ -100,9 +132,13 @@ __all__ = [
     "DEFAULT_VOICE",
     "DEFAULT_VOICEBOX_URL",
     "GRADE_PRESETS",
+    "MCP_PROTOCOL_VERSION",
+    "MCP_TOOLS",
     "NARRATIVE_ARCHETYPES",
     "PALETTE_SCENE_CATALOG",
     "PROMO_ENERGY_ARC",
+    "RECIPE_CATEGORIES",
+    "RecipeParam",
     "SHOT_RECIPES",
     "SUPPORTED_3D_FORMATS",
     "SUPPORTED_ASPECTS",
@@ -135,13 +171,17 @@ __all__ = [
     "composite_overlays",
     "concat_clips",
     "detect_blender",
+    "dispatch_mcp_tool",
     "estimate_speaking_duration",
     "format_paced_tts_text",
     "generate_contact_sheet",
     "generate_studio_bpy_script",
     "get_default_bgm_path",
+    "get_mcp_schema_stats",
     "get_recipe",
     "group_subtitles",
+    "handle_rpc_request",
+    "list_recipe_categories",
     "list_recipes",
     "list_voicebox_voices",
     "mix_narration_and_bgm",
@@ -156,10 +196,13 @@ __all__ = [
     "render_edl",
     "render_styleframes",
     "resolve_auto_palette",
+    "resolve_timeline_plan",
     "resolve_tts_backend",
     "reverse_video_to_manifest",
     "scaffold_project",
     "scaffold_studio",
+    "schema_size_bytes",
+    "serve_stdio",
     "snap_duration_to_beat",
     "snap_scene_timeline",
     "split_breath_clauses",

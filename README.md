@@ -1,18 +1,24 @@
 # agent-motion-video
 
 [![CI](https://github.com/linxi27667/agent-motion-video/actions/workflows/ci.yml/badge.svg)](https://github.com/linxi27667/agent-motion-video/actions/workflows/ci.yml)
+[![Release v2.1.0](https://img.shields.io/badge/Release-v2.1.0-0E6B47.svg)](https://github.com/linxi27667/agent-motion-video/releases/tag/v2.1.0)
+[![Pages Showcase](https://img.shields.io/badge/Showcase-GitHub%20Pages-9A5B13.svg)](https://linxi27667.github.io/agent-motion-video/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-1677FF.svg)](pyproject.toml)
 
 **让 AI Agent 像写代码一样编译高清技术教程与演示大片。**  
-把口播文案、真实图纸/截图、实拍素材和可复用动画镜头编译成帧精确的 **1080p H.264 / AAC MP4 + 同名 SRT 字幕 + 纯人声母版**。改一句口播，全部镜头切点、按词高亮字幕、配乐闪避与提示音自动重算。
+把口播文案、真实图纸/截图、实拍素材、3D 模型和 26 套可复用动画镜头编译成帧精确的 **1080p H.264 / AAC MP4 + 同名 SRT 字幕 + 纯人声母版**。改一句口播，全部镜头切点、按词高亮字幕、配乐 RMS 侧链闪避与立体声提示音自动重算。
 
-## v2.0 Open Director Base（零模板自由创作底座）
+> **在线离线双用展示页（Zero-CDN GitHub Pages）**：[https://linxi27667.github.io/agent-motion-video/](https://linxi27667.github.io/agent-motion-video/)（源码见 [`docs/index.html`](docs/index.html)，内含交互式混合时间轴拖动器、RMS 闪避包络曲线、3D 投影演示与 26 套镜头配方检索目录）。
 
-详见 [`docs/AGENT_DIRECTOR_CHARTER.md`](docs/AGENT_DIRECTOR_CHARTER.md) 与 [`AGENTS.md`](AGENTS.md)。默认入口彻底去模板化，把构图、色彩、运镜、Shader、节奏和声音 100% 交还给 AI 导演，引擎只提供 **真舞台 · 真时钟 · 真混音 · 真眼 · 真闸**：
+## v2.1.0 Open Director · Stdio MCP Server · 26 套电影镜头配方
+
+详见 [`docs/AGENT_DIRECTOR_CHARTER.md`](docs/AGENT_DIRECTOR_CHARTER.md) 与 [`AGENTS.md`](AGENTS.md)。默认入口彻底去模板化，把构图、色彩、运镜、Shader、节奏和声音 100% 交还给 AI 导演，引擎只提供 **真舞台 · 真时钟 · 真混音 · 真眼 · 真闸**，并在 v2.1.0 新增**零外部 SDK 依赖的 Stdio MCP Server** 与 **26 套带参数 Schema 的 Open Director 镜头配方**：
 
 ```powershell
 uv sync --locked --dev
+uv run amv doctor
+uv run amv mcp --schema-stats
 uv run amv spec
 uv run amv author --dir film --title "片名"
 uv run amv timeline --manifest film/manifest.json --out film/timeline.json --tts-mode silent
@@ -24,11 +30,32 @@ uv run amv render --manifest film/manifest.json --out film/final.mp4 --voice-onl
 uv run amv audit --video film/final.mp4
 ```
 
+### 1) 零依赖 Stdio MCP Server（`amv mcp`）
+
+基于纯 Python 标准库实现的 JSON-RPC 2.0 Stdio MCP 服务（协议版本 `2024-11-05`），暴露 **12 个精选 Open Director 工具**，总 Schema 仅 **8,088 B（7.90 KB / ~2,022 tokens）**，可直接接入 Claude Code / Cursor / Codex / Antigravity：
+
+```json
+{
+  "mcpServers": {
+    "agent-motion-video": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/agent-motion-video", "amv", "mcp"]
+    }
+  }
+}
+```
+
+- **12 个精选工具**：`amv_doctor`、`amv_spec`、`amv_author`、`amv_timeline`、`amv_probe`、`amv_soundtrack`、`amv_audit`、`amv_render`、`amv_recipes`、`amv_reverse_plan`、`amv_styleframes`、`amv_render_3d`。
+- 运行 `uv run amv mcp --schema-stats` 可随时查验工具列表与 Schema 字节预算。
+
+### 2) Open Director 核心底座与 26 套高工艺镜头配方
+
 - **极简开放工程（`profile: "open"`）**：仅生成 `manifest.json`、`studio.html`、`amv_3d.js`、`shots.js`（零强制进度条、零强制后期、默认 `speed=1.0` / `rate="+0%"`），`#gl-canvas` 直接开放给 `AMV3D.stage` / 原生 WebGL2。
 - **混合自由时间轴（`sync_mode: "timeline"`）**：同一部片内自由混排纯视觉无口播幕（仅 `duration_sec`）、逐词配音幕（`clauses`）、有口播无字幕（`sub: ""`）与纯字幕无口播（`tts: ""`），并向 `shots[key]` 注入 `timeSec`、`durationSec`、`globalSec`、`totalSec`、`frame`、`fps`、`cuts`。
 - **真混音与自定义音效**：内置真实人声 RMS 侧链闪避（`bgm.ducking`）、可配 `audio.limiter`（`transparent`/`soft_clip`/`none`）、`bgm.outro_fade_sec`、`tts.tighten_pauses` / `tts.voice_eq` 开关，以及支持声像定位的声明式 `sfx` 轨道（任意本地 `.wav`/`.mp3`）。
 - **定点探针与单幕快渲**：`amv probe` 支持 `--frames`、`--scene`、`--at`、`--grid`；`amv render --scene <key>` 秒级导出单幕切片预览。
 - **分层门禁与 3D 尺子**：`canvas_text_audit.js` 支持 `ctx.clip()` 裁剪栈与单幕 `audit` 豁免；`open` 模式下 CSS 审美正则与静态停顿降级为 `advisories`（技术硬闸仅拦 JS 报错、音画漂移与损坏帧）；`AMV3D` 增补 `Mesh.quad`/`Mesh.box`/`Mesh.disc`、`AMV3D.project()` 与透明 `stage(..., { alpha: true })`。
+- **26 套 Canvas 2D 镜头配方库（v2.1.0 扩容 +10 套）**：在原有 16 套基础上新增 10 套技术讲解、硬件拆解、PCB/3D 展示、动态排版、代码 Diff、性能基准、分屏对比与发布会开场配方——`kinetic_word_slam`、`code_diff_walkthrough`、`benchmark_bar_race`、`hardware_teardown_callout`、`pcb_trace_signal_flow`、`architecture_node_graph`、`split_screen_verdict`、`launch_monolith_opener`、`turntable_3d_pedestal`、`terminal_command_cascade`，全部附带结构化参数 Schema（`amv recipes categories|list|show|arc`）。
 - **向后兼容**：既有 `--profile tutorial|launch`、`--blank`、`--mode`、`--theme/--palette` 与 `amv spec --legacy-amvkit` 均保留按需显式调用。
 
 ## 从一句话开始原创电影 · v1.3
@@ -196,7 +223,9 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
 
 | 命令 | 用途 |
 | :--- | :--- |
-| `detect` | 检查 FFmpeg、渲染浏览器、中文字体与本地 Voicebox 服务探测 |
+| `detect` / `doctor` | 检查 FFmpeg、渲染浏览器、中文字体、Voicebox、Blender、配方数与 MCP Schema 预算 |
+| `mcp` | 启动零依赖 Stdio JSON-RPC 2.0 MCP 服务（12 个精选工具，`--schema-stats` 查字节预算） |
+| `timeline` / `probe` | 无浏览器解析混合时间轴 / 定点抽帧预览（`--frames`、`--scene`、`--at`、`--grid`） |
 | `author` / `init` | 创建教程、空白电影、三模式样片或原创工作室 / 内置主题演示 |
 | `modes` / `showcase` | 列出电影模式 / 导出离线可切换放映室 HTML |
 | `soundtrack` | 教程工程先试听，导出 `mix.wav`、`voice.wav`、`captions.srt` 与 `timeline.json` |
@@ -205,7 +234,7 @@ uv run amv audit --video ./lesson/final.mp4 --expected-width 1920 --expected-hei
 | `render` | 逐帧渲染 1080p H.264 + AAC 成片，支持 `--voice-only-out`、`--quality draft\|fine`、`--tts-mode edge\|voicebox\|auto\|silent` 与多进程并行 |
 | `footage` | 实拍素材剪辑原语（`probe` / `trim` / `concat` / `grade` / `align-audio` / `compose` / `render-edl`），支持变速、30ms 防爆音淡入淡出、自动调色、代码动效叠加与 `-14 LUFS` 响度规范 |
 | `reverse` | 参考视频逐镜头逆向拆解（纯 FFmpeg + NumPy），输出可编辑的 `amv-studio-1` `manifest.json` 骨架、节奏报告与可选 `shots.js` |
-| `recipes` | 浏览内置 16 套零依赖 Canvas 2D 镜头配方与 4 段 `promo-energy-arc` 节奏模板（`list` / `show` / `arc`） |
+| `recipes` | 浏览内置 26 套零依赖 Canvas 2D 镜头配方与参数 Schema，以及 4 段 `promo-energy-arc` 节奏模板（`list` / `show` / `arc` / `categories`） |
 | `tts` | 探测本地 Voicebox 服务健康与可用音色（`probe` / `voices`），离线自动优雅回退至 `edge` 或 `silent` |
 | `director-brief` / `spec` | 导出编导叙事建议 / 内置 `AMVKit` / `AMV3D` / 融合能力接口契约 |
 | `beat-grid` / `synth-bgm` / `mix-bgm` | 查节拍 / 合成配乐 / 为已有成片无损混音 |
@@ -253,13 +282,14 @@ uv run amv render --manifest examples/launch/manifest.json --out ./launch.mp4 --
    ```
    纯 `imageio-ffmpeg + numpy`（零 OpenCV 依赖）识别硬切、跳切、等亮度换色切点（isoluminant color swap）、黑/白淡入淡出（自动消除渐变斜坡误报）、叠化、擦除与闪白，并扫描容器元数据签名与 GB 45438-2025 隐式 AIGC 标识。启用 `--write-shots` 时同步补齐 `studio.html` / `amv_craft.js` / `amv_recipes.js` / `amv_3d.js`，拆解完即可直接预览与审图。
 
-3. **16 套电影级 Canvas 2D 镜头配方库（源自 `video-shotcraft`，Apache-2.0）**
+3. **26 套电影级 Canvas 2D 镜头配方库（原 16 套源自 `video-shotcraft`，v2.1 扩容 +10 套 Open Director 配方）**
    ```powershell
-   uv run amv recipes list --tag tutorial
-   uv run amv recipes show scanline_annotate_focus
+   uv run amv recipes categories
+   uv run amv recipes list --category hardware
+   uv run amv recipes show pcb_trace_signal_flow
    uv run amv recipes arc --duration 45 --fps 30
    ```
-   `studio.html` 与 `stage.py` 双重加载 `window.AMVRecipes`（新工作室与逆向工程均自带 `amv_recipes.js`，双击离线预览同样可用），且标题/下划线配方自动适配明暗背景色。包含 `letterspace_materialize`、`paper_title_card`、`crash_zoom_punch`、`spotlight_hero_card`、`scanline_annotate_focus`、`spotlight_sweep_reveal`、`impact_hit_feedback`、`marker_underline_title`、`type_and_filter`、`deck_deal_flyin`、`product_card_assemble`、`before_after_slider`、`oscilloscope_stream`、`axis_rescale_shock`、`gauge_needle_selftest` 与 `circle_match_iris`。
+   `studio.html` 与 `stage.py` 双重加载 `window.AMVRecipes`（v2.1.0），且每套配方均在 `recipes.py` 中声明结构化参数 Schema。覆盖开场与标题（`launch_monolith_opener`、`letterspace_materialize`、`paper_title_card`、`marker_underline_title`、`kinetic_word_slam`）、硬件拆解与 PCB/3D 展示（`hardware_teardown_callout`、`pcb_trace_signal_flow`、`turntable_3d_pedestal`）、技术讲解与代码终端（`code_diff_walkthrough`、`architecture_node_graph`、`terminal_command_cascade`）、数据对比与仪表（`benchmark_bar_race`、`split_screen_verdict`、`before_after_slider`、`oscilloscope_stream`、`axis_rescale_shock`、`gauge_needle_selftest`）以及运镜/特效/转场（`crash_zoom_punch`、`spotlight_hero_card`、`scanline_annotate_focus`、`spotlight_sweep_reveal`、`impact_hit_feedback`、`type_and_filter`、`deck_deal_flyin`、`product_card_assemble`、`circle_match_iris`）。
 
 4. **可插拔本地 Voicebox TTS 适配（源自 `voicebox`，MIT）**
    ```powershell

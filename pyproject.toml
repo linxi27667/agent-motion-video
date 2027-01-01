@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-motion-video"
-version = "1.3.0"
-description = "Frame-accurate WebGL2 & Canvas video engine with visual craft look-dev, speech timing, and FFmpeg export."
+version = "2.1.0"
+description = "Open Director WebGL2 & Canvas video engine with hybrid timeline, RMS ducking, 26 cinema recipes, stdio MCP server, and FFmpeg export."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -16,10 +16,12 @@ keywords = [
   "video-generation",
   "motion-graphics",
   "html5-canvas",
+  "webgl2",
   "playwright",
   "edge-tts",
   "ffmpeg",
-  "vibe-coding",
+  "mcp",
+  "open-director",
   "product-demo",
 ]
 classifiers = [
@@ -55,6 +57,7 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/linxi27667/agent-motion-video"
+Documentation = "https://linxi27667.github.io/agent-motion-video/"
 Repository = "https://github.com/linxi27667/agent-motion-video"
 Issues = "https://github.com/linxi27667/agent-motion-video/issues"
 

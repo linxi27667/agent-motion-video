@@ -4,9 +4,11 @@ Read [`docs/AGENT_DIRECTOR_CHARTER.md`](docs/AGENT_DIRECTOR_CHARTER.md) for the 
 
 You own **100%** of visual direction, palette, composition, typography, motion, 3D shaders, narrative pacing, and audio design. The engine provides a clean stage, exact clock, mixing primitives, targeted probes, and technical gates.
 
-## Default Workflow (`open` / `timeline`)
+## Default Workflow (`open` / `timeline` / `mcp`)
 
 ```powershell
+amv doctor
+amv mcp --schema-stats
 amv spec
 amv author --dir film --title "Title"
 amv timeline --manifest film/manifest.json --out film/timeline.json --tts-mode silent
@@ -18,6 +20,9 @@ amv audit --manifest film/manifest.json --check-layout --check-motion
 amv render --manifest film/manifest.json --out film/final.mp4 --voice-only-out film/dry.mp4 --capture png
 amv audit --video film/final.mp4
 ```
+
+- **MCP Server**: Run `amv mcp` for zero-dependency stdio JSON-RPC 2.0 access to 12 curated Open Director tools (`amv_doctor`, `amv_spec`, `amv_author`, `amv_timeline`, `amv_probe`, `amv_soundtrack`, `amv_audit`, `amv_render`, `amv_recipes`, `amv_reverse_plan`, `amv_styleframes`, `amv_render_3d`).
+- **26 Cinema Recipes**: Query `amv recipes categories|list|show|arc` for typed parameter schemas covering explainers, hardware teardowns, PCB/3D showcases, kinetic typography, code diffs, benchmark charts, split-screen verdicts, and launch openers.
 
 ## Stage Contract
 

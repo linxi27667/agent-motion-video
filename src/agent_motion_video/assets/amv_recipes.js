@@ -1244,10 +1244,850 @@
         ctx.restore();
       }
     },
+
+    // 17. typography: Beat-locked kinetic word slam with spring overshoot and accent pill.
+    kinetic_word_slam(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0A0D12";
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle drifting editorial grid lines
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.045)";
+      ctx.lineWidth = 1;
+      const shift = (t * 80 * unit) % (64 * unit);
+      for (let gx = shift; gx < w; gx += 64 * unit) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, h);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const words = (Array.isArray(o.items) && o.items.length)
+        ? o.items.map(String)
+        : (o.title && o.title.includes(" ") ? o.title.split(/\s+/).slice(0, 4) : ["CODE", "EXACT", "MOTION", "CINEMA"]);
+      const accentIdx = Number.isInteger(raw.accentIndex) ? raw.accentIndex : Math.max(0, words.length - 1);
+      const stepSpan = 0.62 / Math.max(1, words.length);
+      const baseY = h * 0.52 - ((words.length - 1) * 112 * unit) / 2;
+
+      ctx.save();
+      ctx.font = `700 ${Math.round(22 * unit)}px ${FONT_MONO}`;
+      ctx.fillStyle = o.accent;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(o.eyebrow || "OPEN DIRECTOR · KINETIC", w / 2, h * 0.14);
+
+      for (let i = 0; i < words.length; i++) {
+        const beat = 0.06 + i * stepSpan;
+        if (t < beat) continue;
+        const dt = t - beat;
+        const k = spring(dt * 4.2, 230, 15);
+        const sc = lerp(1.55, 1.0, k);
+        const alpha = easeOutCubic(sub(dt, 0, 0.08));
+        const wy = baseY + i * 112 * unit;
+        const isAcc = i === accentIdx;
+        const fontSize = Math.round((isAcc ? 92 : 80) * unit);
+
+        ctx.save();
+        ctx.translate(w / 2, wy);
+        ctx.scale(sc, sc);
+        ctx.globalAlpha = alpha;
+        ctx.font = `900 ${fontSize}px ${FONT_UI}`;
+        const tw = Math.min(w * 0.78, ctx.measureText(words[i]).width);
+        if (isAcc) {
+          const padX = 34 * unit;
+          const padY = 16 * unit;
+          roundBox(ctx, -tw / 2 - padX, -fontSize * 0.52 - padY / 2, tw + padX * 2, fontSize * 1.04 + padY, 12 * unit, o.accent, null);
+          ctx.fillStyle = "#081018";
+        } else {
+          ctx.fillStyle = o.ink;
+        }
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(words[i], 0, 0, w * 0.80);
+        ctx.restore();
+      }
+      if (o.subtitle) {
+        ctx.globalAlpha = easeOutCubic(sub(t, 0.68, 0.88));
+        ctx.fillStyle = o.muted;
+        ctx.font = `500 ${Math.round(28 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(o.subtitle, w / 2, h * 0.88, w * 0.8);
+      }
+      ctx.restore();
+    },
+
+    // 18. explainer: Editorial unified code diff with struck removals & sliding emerald additions.
+    code_diff_walkthrough(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0C1016";
+      ctx.fillRect(0, 0, w, h);
+
+      const px = w * 0.08;
+      const py = h * 0.12;
+      const pw = w * 0.84;
+      const ph = h * 0.76;
+      roundBox(ctx, px, py, pw, ph, 16 * unit, "#111720", "rgba(255,255,255,0.14)", 1.5 * unit);
+
+      // Editor header chrome
+      roundBox(ctx, px, py, pw, 58 * unit, 16 * unit, "#171F2B", null);
+      ctx.fillStyle = "#171F2B";
+      ctx.fillRect(px, py + 42 * unit, pw, 16 * unit);
+      for (let d = 0; d < 3; d++) {
+        ctx.fillStyle = ["#EF6B6B", "#F3C65F", "#3FB97B"][d];
+        ctx.beginPath();
+        ctx.arc(px + 28 * unit + d * 22 * unit, py + 29 * unit, 6 * unit, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.font = `700 ${Math.round(22 * unit)}px ${FONT_MONO}`;
+      ctx.fillStyle = o.muted;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(raw.fileName || "src/shots.js  ·  UNIFIED DIFF", px + 104 * unit, py + 29 * unit);
+
+      const lines = (Array.isArray(o.items) && o.items.length) ? o.items : [
+        { kind: "ctx", line: 12, code: "export function renderFrame({ ctx, glCanvas, timeSec }) {" },
+        { kind: "del", line: 13, code: "-  const progress = Math.random(); // nondeterministic" },
+        { kind: "del", line: 14, code: "-  ctx.fillStyle = '#8b5cf6'; // hard-coded template" },
+        { kind: "add", line: 13, code: "+  const cam = AMV3D.camera([0, 1.2, 4.2], [0, 0, 0], { mm: 38 });" },
+        { kind: "add", line: 14, code: "+  const pt = AMV3D.project(cam, [0, 0.4, 0], width, height);" },
+        { kind: "add", line: 15, code: "+  drawStage(cam, { board: { rotation: [0, timeSec * 0.9, 0] } });" },
+        { kind: "ctx", line: 16, code: "}" },
+      ];
+
+      const rowH = Math.min(72 * unit, (ph - 96 * unit) / Math.max(1, lines.length));
+      const startY = py + 76 * unit;
+      const scanRow = Math.floor(easeInOutCubic(t) * lines.length);
+
+      lines.forEach((ln, idx) => {
+        const ry = startY + idx * rowH;
+        const kind = ln.kind || "ctx";
+        const appear = easeOutCubic(sub(t, 0.04 + idx * 0.08, 0.20 + idx * 0.08));
+        if (appear <= 0.01) return;
+
+        ctx.save();
+        ctx.globalAlpha = appear;
+        const slideX = kind === "add" ? (1 - appear) * 44 * unit : 0;
+        if (kind === "del") {
+          ctx.fillStyle = "rgba(239, 92, 92, 0.16)";
+          ctx.fillRect(px + 8 * unit, ry, pw - 16 * unit, rowH - 6 * unit);
+          ctx.fillStyle = "#EF5C5C";
+          ctx.fillRect(px + 8 * unit, ry, 5 * unit, rowH - 6 * unit);
+        } else if (kind === "add") {
+          ctx.fillStyle = "rgba(38, 194, 129, 0.16)";
+          ctx.fillRect(px + 8 * unit + slideX, ry, pw - 16 * unit - slideX, rowH - 6 * unit);
+          ctx.fillStyle = "#26C281";
+          ctx.fillRect(px + 8 * unit + slideX, ry, 5 * unit, rowH - 6 * unit);
+        } else if (idx === scanRow) {
+          ctx.fillStyle = "rgba(88, 216, 255, 0.06)";
+          ctx.fillRect(px + 8 * unit, ry, pw - 16 * unit, rowH - 6 * unit);
+        }
+
+        ctx.font = `600 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+        ctx.fillStyle = "rgba(160,178,196,0.55)";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(ln.line ?? idx + 1).padStart(2, "0"), px + 62 * unit, ry + (rowH - 6 * unit) / 2);
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = kind === "del" ? "#F7A8A8" : (kind === "add" ? "#A3F7CE" : o.ink);
+        const textX = px + 84 * unit + slideX;
+        const textY = ry + (rowH - 6 * unit) / 2;
+        ctx.fillText(String(ln.code || ""), textX, textY, pw - 116 * unit);
+
+        if (kind === "del" && t > 0.35) {
+          const strikeK = easeOutCubic(sub(t, 0.35 + idx * 0.04, 0.56 + idx * 0.04));
+          const tw = Math.min(pw - 130 * unit, ctx.measureText(String(ln.code || "")).width);
+          ctx.strokeStyle = "#EF5C5C";
+          ctx.lineWidth = 2.5 * unit;
+          ctx.beginPath();
+          ctx.moveTo(textX, textY);
+          ctx.lineTo(textX + tw * strikeK, textY);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+    },
+
+    // 19. data: Comparative horizontal benchmark bar race with baseline rule & winner delta badge.
+    benchmark_bar_race(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0B1017";
+      ctx.fillRect(0, 0, w, h);
+
+      const items = (Array.isArray(o.items) && o.items.length) ? o.items : [
+        { label: "AMV v2.1 (PNG + Workers)", value: 94, unit: "fps", highlight: true },
+        { label: "Single-Worker Render", value: 42, unit: "fps", highlight: false },
+        { label: "Screen Capture + NLE", value: 28, unit: "fps", highlight: false },
+        { label: "Manual Keyframe Edit", value: 14, unit: "fps", highlight: false },
+      ];
+      const maxVal = Math.max(1, ...items.map(it => Number(it.value) || 0)) * 1.15;
+      const gx = w * 0.09;
+      const gy = h * 0.24;
+      const gw = w * 0.82;
+      const gh = h * 0.60;
+      const labelW = gw * 0.30;
+      const trackX = gx + labelW + 24 * unit;
+      const trackW = gw - labelW - 150 * unit;
+
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(44 * unit)}px ${FONT_UI}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(o.title || "BENCHMARK THROUGHPUT", gx, gy - 44 * unit, gw * 0.72);
+
+      // Optional reference baseline dashed rule
+      const baseline = Number.isFinite(raw.baseline) ? Number(raw.baseline) : maxVal * 0.35;
+      const baseX = trackX + clamp(baseline / maxVal, 0.05, 0.95) * trackW;
+      ctx.save();
+      ctx.setLineDash([8 * unit, 8 * unit]);
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 2 * unit;
+      ctx.beginPath();
+      ctx.moveTo(baseX, gy - 10 * unit);
+      ctx.lineTo(baseX, gy + gh);
+      ctx.stroke();
+      ctx.restore();
+
+      const rowGap = gh / Math.max(1, items.length);
+      const barH = Math.min(62 * unit, rowGap * 0.56);
+
+      items.forEach((it, idx) => {
+        const y = gy + idx * rowGap + (rowGap - barH) / 2;
+        const grow = easeOutExpo(sub(t, 0.08 + idx * 0.07, 0.58 + idx * 0.07));
+        const val = Number(it.value) || 0;
+        const curVal = val * grow;
+        const bw = Math.max(6 * unit, (curVal / maxVal) * trackW);
+        const hi = Boolean(it.highlight);
+
+        ctx.fillStyle = hi ? o.ink : o.muted;
+        ctx.font = `${hi ? 700 : 600} ${Math.round(24 * unit)}px ${FONT_UI}`;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(it.label || `ITEM ${idx + 1}`), trackX - 24 * unit, y + barH / 2, labelW);
+
+        roundBox(ctx, trackX, y, trackW, barH, 10 * unit, "rgba(255,255,255,0.05)", "rgba(255,255,255,0.08)", 1.2 * unit);
+        roundBox(ctx, trackX, y, bw, barH, 10 * unit, hi ? o.accent : "#3B526B", null);
+
+        ctx.fillStyle = hi ? o.accent2 : o.ink;
+        ctx.font = `800 ${Math.round(26 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillText(`${curVal.toFixed(val % 1 ? 1 : 0)}${it.unit ? " " + it.unit : ""}`, trackX + bw + 18 * unit, y + barH / 2);
+      });
+
+      const badgeK = spring(sub(t, 0.56, 0.82) * 2.2, 200, 15);
+      if (badgeK > 0.02) {
+        const bText = raw.deltaBadge || "3.4x FASTER";
+        ctx.save();
+        ctx.translate(gx + gw - 124 * unit, gy - 62 * unit);
+        ctx.scale(lerp(0.7, 1.0, badgeK), lerp(0.7, 1.0, badgeK));
+        roundBox(ctx, -124 * unit, -28 * unit, 248 * unit, 56 * unit, 10 * unit, o.accent2, null);
+        ctx.fillStyle = "#081018";
+        ctx.font = `900 ${Math.round(26 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(bText, 0, 0);
+        ctx.restore();
+      }
+    },
+
+    // 20. hardware: Isometric layered hardware teardown exploding along Z with precision callouts.
+    hardware_teardown_callout(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#090E14";
+      ctx.fillRect(0, 0, w, h);
+
+      const layers = (Array.isArray(o.items) && o.items.length) ? o.items : [
+        { label: "CNC ALUMINUM SHELL", spec: "6061-T6 · 1.4mm WALL", color: "#4D647A" },
+        { label: "VAPOR THERMAL SHIELD", spec: "COPPER FOIL + GRAPHITE", color: "#C68B45" },
+        { label: "4-LAYER MAIN PCB", spec: "ENIG GOLD · 50 OHM RF", color: "#196A4D" },
+        { label: "BATTERY & CHASSIS", spec: "4800 mAh · DUAL CELL", color: "#283546" },
+      ];
+      const spreadK = easeInOutCubic(sub(t, 0.08, 0.56)) * Number(raw.explodeSpread ?? 1.0);
+      const drift = Math.sin(t * Math.PI * 2) * 8 * unit;
+      const cx = w * 0.36;
+      const cy = h * 0.52;
+      const plateW = 340 * unit;
+      const plateH = 148 * unit;
+      const gap = lerp(24 * unit, 128 * unit, spreadK);
+      const totalH = (layers.length - 1) * gap;
+
+      // Vertical alignment guide axis
+      ctx.save();
+      ctx.setLineDash([6 * unit, 6 * unit]);
+      ctx.strokeStyle = "rgba(88,216,255,0.28)";
+      ctx.lineWidth = 2 * unit;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - totalH * 0.65 - 60 * unit);
+      ctx.lineTo(cx, cy + totalH * 0.65 + 80 * unit);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw bottom-to-top so upper plates occlude lower ones naturally
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const ly = cy - totalH / 2 + i * gap + drift * (i - 1.5) * 0.18;
+        const col = layers[i].color || "#2A4159";
+        const thickness = 18 * unit;
+
+        // Side skirt
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cx - plateW / 2, ly);
+        ctx.lineTo(cx, ly + plateH / 2);
+        ctx.lineTo(cx + plateW / 2, ly);
+        ctx.lineTo(cx + plateW / 2, ly + thickness);
+        ctx.lineTo(cx, ly + plateH / 2 + thickness);
+        ctx.lineTo(cx - plateW / 2, ly + thickness);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(8,14,22,0.88)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.lineWidth = 1.5 * unit;
+        ctx.stroke();
+
+        // Top isometric diamond face
+        ctx.beginPath();
+        ctx.moveTo(cx, ly - plateH / 2);
+        ctx.lineTo(cx + plateW / 2, ly);
+        ctx.lineTo(cx, ly + plateH / 2);
+        ctx.lineTo(cx - plateW / 2, ly);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.34)";
+        ctx.lineWidth = 2 * unit;
+        ctx.stroke();
+        ctx.restore();
+
+        // Elbow callout leader to right column
+        const callK = easeOutCubic(sub(t, 0.24 + i * 0.09, 0.50 + i * 0.09));
+        if (callK > 0.02) {
+          const anchorX = cx + plateW * 0.36;
+          const elbowX = w * 0.58;
+          const endX = lerp(anchorX, elbowX, callK);
+          ctx.save();
+          ctx.strokeStyle = o.accent;
+          ctx.lineWidth = 2.2 * unit;
+          ctx.beginPath();
+          ctx.moveTo(anchorX, ly);
+          ctx.lineTo(endX, ly);
+          ctx.stroke();
+          ctx.fillStyle = o.accent;
+          ctx.beginPath();
+          ctx.arc(anchorX, ly, 5 * unit, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.globalAlpha = callK;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.font = `800 ${Math.round(26 * unit)}px ${FONT_MONO}`;
+          ctx.fillStyle = o.ink;
+          ctx.fillText(`0${i + 1}  ${layers[i].label || "LAYER"}`, elbowX + 18 * unit, ly - 12 * unit, w * 0.36);
+          ctx.font = `500 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+          ctx.fillStyle = o.muted;
+          ctx.fillText(String(layers[i].spec || ""), elbowX + 18 * unit, ly + 18 * unit, w * 0.36);
+          ctx.restore();
+        }
+      }
+
+      ctx.fillStyle = o.accent;
+      ctx.font = `700 ${Math.round(24 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.fillText(o.title || "HARDWARE TEARDOWN", w * 0.08, h * 0.11);
+    },
+
+    // 21. hardware: Dark solder-mask PCB stage with ENIG pads, vias & animated signal packets.
+    pcb_trace_signal_flow(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#071410";
+      ctx.fillRect(0, 0, w, h);
+
+      // Matte PCB board slab with gold tooling holes
+      const bx = w * 0.07;
+      const by = h * 0.13;
+      const bw = w * 0.86;
+      const bh = h * 0.74;
+      roundBox(ctx, bx, by, bw, bh, 18 * unit, "#0D241C", "#C99A3B", 2.5 * unit);
+      for (const [hx, hy] of [[bx + 32 * unit, by + 32 * unit], [bx + bw - 32 * unit, by + 32 * unit], [bx + 32 * unit, by + bh - 32 * unit], [bx + bw - 32 * unit, by + bh - 32 * unit]]) {
+        ctx.strokeStyle = "#D8AE52";
+        ctx.lineWidth = 4 * unit;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 11 * unit, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      const cx = w * 0.50;
+      const cy = h * 0.50;
+      const icSize = 210 * unit;
+      const buses = (Array.isArray(o.items) && o.items.length) ? o.items : [
+        { label: "USB-C 90R DIFF", color: "#58D8FF", side: "left", yOff: -120 },
+        { label: "24V BUCK POWER", color: "#F4B942", side: "left", yOff: 120 },
+        { label: "QSPI FLASH 80MHz", color: "#4AE39B", side: "right", yOff: -120 },
+        { label: "CAN-FD / RS485", color: "#FF9F5A", side: "right", yOff: 120 },
+      ];
+
+      // Draw copper traces + animated signal pulse
+      buses.forEach((bus, idx) => {
+        const isLeft = (bus.side || (idx % 2 === 0 ? "left" : "right")) === "left";
+        const yOff = Number(bus.yOff ?? ((idx < 2 ? -1 : 1) * 110)) * unit;
+        const x0 = cx + (isLeft ? -icSize / 2 : icSize / 2);
+        const y0 = cy + yOff * 0.35;
+        const xMid = cx + (isLeft ? -icSize * 1.15 : icSize * 1.15);
+        const x1 = isLeft ? bx + 92 * unit : bx + bw - 92 * unit;
+        const y1 = cy + yOff;
+        const pts = [[x0, y0], [xMid, y0], [xMid + (isLeft ? -48 * unit : 48 * unit), y1], [x1, y1]];
+        const col = bus.color || o.accent;
+
+        ctx.save();
+        ctx.strokeStyle = "rgba(216,174,82,0.34)";
+        ctx.lineWidth = 7 * unit;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        pts.forEach(([px, py], pi) => (pi === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+        ctx.stroke();
+
+        // Via ring at bend
+        ctx.fillStyle = "#071410";
+        ctx.strokeStyle = "#D8AE52";
+        ctx.lineWidth = 3 * unit;
+        ctx.beginPath();
+        ctx.arc(xMid, y0, 8 * unit, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Moving signal packet along trace polyline
+        const segP = (t * 1.8 + idx * 0.22) % 1;
+        const segIdx = Math.min(2, Math.floor(segP * 3));
+        const localP = segP * 3 - segIdx;
+        const sx = lerp(pts[segIdx][0], pts[segIdx + 1][0], localP);
+        const sy = lerp(pts[segIdx][1], pts[segIdx + 1][1], localP);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 9 * unit, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Terminal pad & label
+        roundBox(ctx, x1 - 14 * unit, y1 - 14 * unit, 28 * unit, 28 * unit, 6 * unit, "#D8AE52", null);
+        ctx.font = `700 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+        ctx.fillStyle = col;
+        ctx.textAlign = isLeft ? "left" : "right";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(String(bus.label || `BUS ${idx + 1}`), isLeft ? x1 : x1, y1 - 24 * unit);
+        ctx.restore();
+      });
+
+      // Central QFN package with gold pins
+      for (let p = 0; p < 8; p++) {
+        const off = -icSize * 0.36 + (p / 7) * icSize * 0.72;
+        ctx.fillStyle = "#D8AE52";
+        ctx.fillRect(cx + off - 5 * unit, cy - icSize / 2 - 12 * unit, 10 * unit, 14 * unit);
+        ctx.fillRect(cx + off - 5 * unit, cy + icSize / 2 - 2 * unit, 10 * unit, 14 * unit);
+        ctx.fillRect(cx - icSize / 2 - 12 * unit, cy + off - 5 * unit, 14 * unit, 10 * unit);
+        ctx.fillRect(cx + icSize / 2 - 2 * unit, cy + off - 5 * unit, 14 * unit, 10 * unit);
+      }
+      roundBox(ctx, cx - icSize / 2, cy - icSize / 2, icSize, icSize, 14 * unit, "#161B20", "#4A5560", 2.5 * unit);
+      ctx.fillStyle = "#D8AE52";
+      ctx.beginPath();
+      ctx.arc(cx - icSize / 2 + 24 * unit, cy - icSize / 2 + 24 * unit, 6 * unit, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#F4F7FB";
+      ctx.font = `800 ${Math.round(24 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(raw.chipLabel || "STM32H7", cx, cy - 8 * unit, icSize - 24 * unit);
+      ctx.fillStyle = "#8EA6BC";
+      ctx.font = `600 ${Math.round(17 * unit)}px ${FONT_MONO}`;
+      ctx.fillText(raw.boardSpec || "4L · 50R CPWG", cx, cy + 26 * unit, icSize - 20 * unit);
+
+      ctx.fillStyle = "#F4F7FB";
+      ctx.font = `700 ${Math.round(24 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.fillText(o.title || "PCB SIGNAL INTEGRITY", bx, by - 24 * unit);
+    },
+
+    // 22. explainer: Directed architecture pipeline graph with animated data packets.
+    architecture_node_graph(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0B1118";
+      ctx.fillRect(0, 0, w, h);
+
+      const stages = (Array.isArray(o.items) && o.items.length) ? o.items : [
+        { label: "SPEC / MCP", detail: "JSON-RPC 2.0", metric: "12 TOOLS" },
+        { label: "STAGE", detail: "WebGL2 + 2D", metric: "30/60 FPS" },
+        { label: "TIMELINE", detail: "Hybrid Sync", metric: "EXACT CUTS" },
+        { label: "MIXER", detail: "RMS Ducking", metric: "48 kHz" },
+        { label: "EXPORT", detail: "H.264 + SRT", metric: "0 DRIFT" },
+      ];
+      const n = stages.length;
+      const marginX = w * 0.07;
+      const gap = 36 * unit;
+      const nodeW = (w - marginX * 2 - gap * (n - 1)) / n;
+      const nodeH = 210 * unit;
+      const cy = h * 0.52;
+      const activePos = t * n;
+
+      ctx.fillStyle = o.accent;
+      ctx.font = `700 ${Math.round(22 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.fillText(o.eyebrow || "DETERMINISTIC PIPELINE", marginX, h * 0.16);
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(46 * unit)}px ${FONT_UI}`;
+      ctx.fillText(o.title || "SYSTEM ARCHITECTURE", marginX, h * 0.23, w * 0.84);
+
+      for (let i = 0; i < n; i++) {
+        const nx = marginX + i * (nodeW + gap);
+        const ny = cy - nodeH / 2;
+        const lit = activePos >= i;
+        const pulse = clamp(1 - Math.abs(activePos - (i + 0.5)), 0, 1);
+
+        if (i < n - 1) {
+          const ex0 = nx + nodeW;
+          const ex1 = nx + nodeW + gap;
+          ctx.strokeStyle = lit ? o.accent : "rgba(255,255,255,0.18)";
+          ctx.lineWidth = 3 * unit;
+          ctx.beginPath();
+          ctx.moveTo(ex0, cy);
+          ctx.lineTo(ex1, cy);
+          ctx.stroke();
+
+          // Traveling packet dot
+          const pktU = (t * 2.4 + i * 0.25) % 1;
+          ctx.fillStyle = o.accent2;
+          ctx.beginPath();
+          ctx.arc(lerp(ex0, ex1, pktU), cy, 6 * unit, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const rise = (1 - easeOutCubic(sub(t, i * 0.08, i * 0.08 + 0.22))) * 26 * unit;
+        roundBox(
+          ctx,
+          nx,
+          ny + rise,
+          nodeW,
+          nodeH,
+          16 * unit,
+          lit ? "#122130" : o.panel,
+          lit ? o.accent : "rgba(255,255,255,0.15)",
+          (lit ? 2.5 + pulse : 1.5) * unit,
+        );
+        ctx.fillStyle = lit ? o.accent : o.muted;
+        ctx.font = `700 ${Math.round(18 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`0${i + 1}`, nx + 20 * unit, ny + 34 * unit + rise);
+
+        ctx.fillStyle = o.ink;
+        ctx.font = `800 ${Math.round(25 * unit)}px ${FONT_MONO}`;
+        ctx.fillText(String(stages[i].label || `NODE ${i + 1}`), nx + 20 * unit, ny + 92 * unit + rise, nodeW - 40 * unit);
+
+        ctx.fillStyle = o.muted;
+        ctx.font = `500 ${Math.round(20 * unit)}px ${FONT_UI}`;
+        ctx.fillText(String(stages[i].detail || ""), nx + 20 * unit, ny + 132 * unit + rise, nodeW - 40 * unit);
+
+        if (stages[i].metric) {
+          ctx.fillStyle = o.accent2;
+          ctx.font = `700 ${Math.round(19 * unit)}px ${FONT_MONO}`;
+          ctx.fillText(String(stages[i].metric), nx + 20 * unit, ny + 174 * unit + rise, nodeW - 40 * unit);
+        }
+      }
+    },
+
+    // 23. comparison: Crisp dual-pane split-screen verdict (legacy flaws vs upgraded wins).
+    split_screen_verdict(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0C1016";
+      ctx.fillRect(0, 0, w, h);
+
+      const padX = w * 0.06;
+      const topY = h * 0.16;
+      const paneW = (w - padX * 2 - 28 * unit) / 2;
+      const paneH = h * 0.62;
+      const leftX = padX;
+      const rightX = padX + paneW + 28 * unit;
+      const revealRight = easeOutCubic(sub(t, 0.22, 0.56));
+
+      roundBox(ctx, leftX, topY, paneW, paneH, 18 * unit, "#1A1518", "rgba(255,107,107,0.40)", 2 * unit);
+      ctx.save();
+      ctx.globalAlpha = 0.25 + 0.75 * revealRight;
+      roundBox(ctx, rightX, topY, paneW, paneH, 18 * unit, "#10211B", "rgba(63,211,148,0.55)", 2.5 * unit);
+      ctx.restore();
+
+      ctx.font = `800 ${Math.round(32 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FF7A7A";
+      ctx.fillText(raw.leftTitle || "BEFORE · TEMPLATE LOCK-IN", leftX + 36 * unit, topY + 56 * unit, paneW - 72 * unit);
+      ctx.fillStyle = "#4AE39B";
+      ctx.fillText(raw.rightTitle || "AFTER · OPEN DIRECTOR", rightX + 36 * unit, topY + 56 * unit, paneW - 72 * unit);
+
+      const leftItems = raw.leftItems || ["Rigid boxed HUD chrome", "Manual audio ducking", "Screen-record jitter"];
+      const rightItems = raw.rightItems || ["Zero-chrome WebGL2 + 2D stage", "Real RMS sidechain + SFX bus", "Frame-exact PNG + audit gates"];
+
+      leftItems.forEach((txt, i) => {
+        const k = easeOutCubic(sub(t, 0.08 + i * 0.09, 0.24 + i * 0.09));
+        const iy = topY + 148 * unit + i * 110 * unit;
+        ctx.save();
+        ctx.globalAlpha = k;
+        ctx.fillStyle = "#FF7A7A";
+        ctx.font = `800 ${Math.round(28 * unit)}px ${FONT_MONO}`;
+        ctx.fillText("×", leftX + 36 * unit, iy);
+        ctx.fillStyle = "#D4C6C8";
+        ctx.font = `600 ${Math.round(28 * unit)}px ${FONT_UI}`;
+        ctx.fillText(String(txt), leftX + 74 * unit, iy, paneW - 110 * unit);
+        ctx.restore();
+      });
+
+      rightItems.forEach((txt, i) => {
+        const k = easeOutCubic(sub(t, 0.30 + i * 0.10, 0.48 + i * 0.10));
+        const iy = topY + 148 * unit + i * 110 * unit;
+        ctx.save();
+        ctx.globalAlpha = k;
+        const slide = (1 - k) * 28 * unit;
+        ctx.fillStyle = "#4AE39B";
+        ctx.font = `800 ${Math.round(28 * unit)}px ${FONT_MONO}`;
+        ctx.fillText("✓", rightX + 36 * unit + slide, iy);
+        ctx.fillStyle = o.ink;
+        ctx.font = `700 ${Math.round(28 * unit)}px ${FONT_UI}`;
+        ctx.fillText(String(txt), rightX + 74 * unit + slide, iy, paneW - 110 * unit);
+        ctx.restore();
+      });
+
+      // Verdict ribbon
+      const vk = easeOutExpo(sub(t, 0.62, 0.84));
+      if (vk > 0.02) {
+        const ry = topY + paneH + 34 * unit;
+        roundBox(ctx, padX, ry, (w - padX * 2) * vk, 64 * unit, 12 * unit, "#162433", o.accent, 2 * unit);
+        ctx.fillStyle = o.accent2;
+        ctx.font = `800 ${Math.round(25 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillText(raw.verdict || o.title || "VERDICT: COMPILE DETERMINISTIC CINEMA", w / 2, ry + 32 * unit, w * 0.82);
+      }
+    },
+
+    // 24. opening: Keynote monolith opener with precision light slit parting into display title.
+    launch_monolith_opener(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#07090D";
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle architectural radial horizon behind monolith doors
+      const openK = easeOutExpo(sub(t, 0.14, 0.54));
+      const slitGap = openK * w * 0.44;
+      const g = ctx.createRadialGradient(w / 2, h * 0.48, 12 * unit, w / 2, h * 0.48, w * 0.52);
+      g.addColorStop(0, "rgba(217,156,67,0.22)");
+      g.addColorStop(0.45, "rgba(88,216,255,0.08)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      // Precision vertical light slit before parting
+      const slitH = easeOutCubic(sub(t, 0.02, 0.22)) * h * 0.78;
+      ctx.fillStyle = "#F4C26B";
+      ctx.fillRect(w / 2 - slitGap - 2 * unit, h / 2 - slitH / 2, 3 * unit, slitH);
+      ctx.fillRect(w / 2 + slitGap - 1 * unit, h / 2 - slitH / 2, 3 * unit, slitH);
+
+      // Monolith sliding shutters
+      const doorW = Math.max(0, w / 2 - slitGap);
+      ctx.fillStyle = "#0E1218";
+      ctx.fillRect(0, 0, doorW, h);
+      ctx.fillRect(w - doorW, 0, doorW, h);
+
+      // Title + release badge revealed inside parted aperture
+      const textK = easeOutCubic(sub(t, 0.30, 0.66));
+      if (textK > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = textK;
+        const eyebrow = o.eyebrow || "OPEN DIRECTOR · v2.1.0";
+        ctx.font = `700 ${Math.round(22 * unit)}px ${FONT_MONO}`;
+        const pillW = ctx.measureText(eyebrow).width + 44 * unit;
+        roundBox(ctx, w / 2 - pillW / 2, h * 0.31, pillW, 44 * unit, 22 * unit, "rgba(244,194,107,0.14)", "#F4C26B", 1.5 * unit);
+        ctx.fillStyle = "#F4C26B";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(eyebrow, w / 2, h * 0.31 + 22 * unit);
+
+        ctx.fillStyle = o.ink;
+        ctx.font = `900 ${Math.round(88 * unit)}px ${FONT_UI}`;
+        ctx.fillText(o.title || "AGENT MOTION VIDEO", w / 2, h * 0.49 + (1 - textK) * 18 * unit, w * 0.80);
+
+        if (o.subtitle) {
+          ctx.fillStyle = o.muted;
+          ctx.font = `500 ${Math.round(30 * unit)}px ${FONT_UI}`;
+          ctx.fillText(o.subtitle, w / 2, h * 0.61, w * 0.72);
+        }
+        ctx.restore();
+      }
+    },
+
+    // 25. hardware: Isometric 3D turntable pedestal with azimuth degree ring & focal reticle HUD.
+    turntable_3d_pedestal(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#0A0D12";
+      ctx.fillRect(0, 0, w, h);
+
+      const cx = w * 0.50;
+      const cy = h * 0.56;
+      const turns = Number(raw.turns ?? 0.65);
+      const yaw = t * Math.PI * 2 * turns + 0.45;
+      const rx = 310 * unit;
+      const ry = 104 * unit;
+
+      // Pedestal azimuth ellipse & degree ticks
+      ctx.save();
+      ctx.strokeStyle = "rgba(216,174,82,0.42)";
+      ctx.lineWidth = 2.5 * unit;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 72 * unit, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let d = 0; d < 24; d++) {
+        const a = (d / 24) * Math.PI * 2 + yaw;
+        const inner = d % 6 === 0 ? 0.86 : 0.93;
+        ctx.strokeStyle = d % 6 === 0 ? o.accent2 : "rgba(255,255,255,0.22)";
+        ctx.lineWidth = (d % 6 === 0 ? 2.5 : 1.5) * unit;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * rx * inner, cy + 72 * unit + Math.sin(a) * ry * inner);
+        ctx.lineTo(cx + Math.cos(a) * rx, cy + 72 * unit + Math.sin(a) * ry);
+        ctx.stroke();
+      }
+
+      // Project rotating 3D chamfered module box onto 2D stage
+      const proj = (x, y, z) => {
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        const xr = x * c - z * s;
+        const zr = x * s + z * c;
+        return [cx + xr * 190 * unit, cy - y * 155 * unit + zr * 66 * unit];
+      };
+      const verts = [
+        [-1.0, -0.18, -0.68], [1.0, -0.18, -0.68], [1.0, -0.18, 0.68], [-1.0, -0.18, 0.68],
+        [-1.0, 0.24, -0.68], [1.0, 0.24, -0.68], [1.0, 0.24, 0.68], [-1.0, 0.24, 0.68],
+      ].map(([x, y, z]) => proj(x, y, z));
+
+      const faces = [
+        { idx: [0, 1, 2, 3], fill: "#132620" },
+        { idx: [0, 1, 5, 4], fill: "#1C3B31" },
+        { idx: [1, 2, 6, 5], fill: "#163028" },
+        { idx: [2, 3, 7, 6], fill: "#21473B" },
+        { idx: [3, 0, 4, 7], fill: "#18342B" },
+        { idx: [4, 5, 6, 7], fill: "#1E4D3E" },
+      ];
+      faces.forEach(f => {
+        ctx.beginPath();
+        f.idx.forEach((vi, k) => (k === 0 ? ctx.moveTo(verts[vi][0], verts[vi][1]) : ctx.lineTo(verts[vi][0], verts[vi][1])));
+        ctx.closePath();
+        ctx.fillStyle = f.fill;
+        ctx.fill();
+        ctx.strokeStyle = "#D8AE52";
+        ctx.lineWidth = 2.2 * unit;
+        ctx.stroke();
+      });
+
+      // Rotating top heatsink die
+      const die = [[-0.36, 0.26, -0.32], [0.36, 0.26, -0.32], [0.36, 0.26, 0.32], [-0.36, 0.26, 0.32]].map(([x, y, z]) => proj(x, y, z));
+      ctx.beginPath();
+      die.forEach((p, k) => (k === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.fillStyle = "#222A33";
+      ctx.fill();
+      ctx.strokeStyle = o.accent;
+      ctx.lineWidth = 2 * unit;
+      ctx.stroke();
+
+      // Framing reticle & telemetry HUD
+      drawCornerBrackets(ctx, cx - 280 * unit, cy - 170 * unit, 560 * unit, 320 * unit, 0, 32 * unit, "rgba(88,216,255,0.55)", 2.5 * unit);
+      const deg = Math.round(((yaw * 180) / Math.PI) % 360);
+      ctx.fillStyle = o.ink;
+      ctx.font = `800 ${Math.round(36 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "left";
+      ctx.fillText(o.title || "3D STUDIO TURNTABLE", w * 0.08, h * 0.13);
+      ctx.fillStyle = o.accent2;
+      ctx.font = `700 ${Math.round(22 * unit)}px ${FONT_MONO}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`AZIMUTH ${String(deg).padStart(3, "0")}°  ·  ${raw.lensSpec || "38mm · f/2.8"}`, w * 0.92, h * 0.13);
+      ctx.restore();
+    },
+
+    // 26. explainer: Studio terminal typing CLI/MCP command and streaming structured [PASS] checks.
+    terminal_command_cascade(ctx, raw = {}) {
+      const o = defaults(raw);
+      const { width: w, height: h, unit, t } = o;
+      ctx.fillStyle = raw.bg || "#090D12";
+      ctx.fillRect(0, 0, w, h);
+
+      const tx = w * 0.08;
+      const ty = h * 0.13;
+      const tw = w * 0.84;
+      const th = h * 0.74;
+      roundBox(ctx, tx, ty, tw, th, 16 * unit, "#0F151D", "rgba(255,255,255,0.16)", 1.8 * unit);
+      roundBox(ctx, tx, ty, tw, 54 * unit, 16 * unit, "#161F2A", null);
+      ctx.fillStyle = "#161F2A";
+      ctx.fillRect(tx, ty + 38 * unit, tw, 16 * unit);
+
+      ctx.font = `700 ${Math.round(21 * unit)}px ${FONT_MONO}`;
+      ctx.fillStyle = o.muted;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(o.title || "AMV OPEN DIRECTOR SHELL", tx + 28 * unit, ty + 27 * unit);
+
+      const cmd = raw.command || "amv audit --manifest film/manifest.json --check-layout --check-motion";
+      const typeP = sub(t, 0.04, 0.34);
+      const shownCmd = cmd.slice(0, Math.round(cmd.length * typeP));
+      const cmdY = ty + 104 * unit;
+      ctx.fillStyle = o.accent;
+      ctx.font = `700 ${Math.round(25 * unit)}px ${FONT_MONO}`;
+      ctx.fillText("$", tx + 32 * unit, cmdY);
+      ctx.fillStyle = o.ink;
+      ctx.fillText(shownCmd, tx + 62 * unit, cmdY, tw - 110 * unit);
+
+      if (typeP < 1 || Math.floor(t * 12) % 2 === 0) {
+        const cw = Math.min(tw - 120 * unit, ctx.measureText(shownCmd).width);
+        ctx.fillStyle = o.accent2;
+        ctx.fillRect(tx + 68 * unit + cw, cmdY - 14 * unit, 12 * unit, 28 * unit);
+      }
+
+      const logs = (Array.isArray(o.items) && o.items.length) ? o.items : [
+        { tag: "PASS", text: "manifest schema valid (profile=open, sync_mode=timeline)" },
+        { tag: "PASS", text: "headless chromium stage: 0 js_errors, 0 layout_issues" },
+        { tag: "PASS", text: "rms sidechain ducking active (-8.0 dB, attack 15ms)" },
+        { tag: "INFO", text: "mcp stdio schema budget: 12 tools / <6 KB JSON" },
+        { tag: "PASS", text: "1080p30 PNG pipe ready -> 0.00s AV sync drift" },
+      ];
+
+      logs.forEach((entry, i) => {
+        const k = easeOutCubic(sub(t, 0.36 + i * 0.10, 0.48 + i * 0.10));
+        if (k <= 0.01) return;
+        const ly = cmdY + 76 * unit + i * 74 * unit;
+        const tag = String(entry.tag || "INFO").toUpperCase();
+        const tagColor = tag === "PASS" ? "#3FD394" : (tag === "WARN" ? "#F4C26B" : o.accent);
+        ctx.save();
+        ctx.globalAlpha = k;
+        roundBox(ctx, tx + 32 * unit, ly - 18 * unit, 92 * unit, 36 * unit, 6 * unit, "rgba(255,255,255,0.06)", tagColor, 1.5 * unit);
+        ctx.fillStyle = tagColor;
+        ctx.font = `800 ${Math.round(18 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillText(tag, tx + 78 * unit, ly);
+        ctx.fillStyle = o.ink;
+        ctx.font = `500 ${Math.round(23 * unit)}px ${FONT_MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillText(String(entry.text || ""), tx + 144 * unit, ly, tw - 180 * unit);
+        ctx.restore();
+      });
+    },
   };
 
   window.AMVRecipes = {
-    version: "1.0.0",
+    version: "2.1.0",
     list() {
       return Object.keys(RECIPES);
     },
